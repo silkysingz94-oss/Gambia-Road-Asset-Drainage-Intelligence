@@ -3927,9 +3927,6 @@ async function clipToSelectedArea(source,onProgress){
 
 /* ============================================================
    DRAW ROADS
-
-/* ============================================================
-   DRAW ROADS
 ============================================================ */
 
 async function drawRoads(){
@@ -3994,9 +3991,6 @@ async function drawRoads(){
     refreshMapSize();
 
 }
-
-/* ============================================================
-   DRAW DRAINAGE
 
 /* ============================================================
    DRAW DRAINAGE
@@ -4135,9 +4129,6 @@ $('fetchRoads').onclick=async()=>{
     }
 
 };
-
-/* ============================================================
-   FETCH SELECTED AREA DRAINAGE
 
 /* ============================================================
    FETCH SELECTED AREA DRAINAGE
@@ -4315,8 +4306,9 @@ $('loadDrain').onclick=async()=>{
         );
 
 
-        selectedDrains = clipToSelectedArea(
-            drainSource
+        selectedDrains = await clipToSelectedArea(
+            drainSource,
+            progress=>status('drainStatus','Clipping uploaded drainage: '+format(progress.processed)+' / '+format(progress.total)+' ways processed.')
         );
 
 
