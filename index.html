@@ -1305,7 +1305,7 @@ th{
 
                 <div class="value" id="kExposure">0</div>
 
-                <small>Residents counted once across all road buffers</small>
+                <small id="kExposureDetail">Run analysis to calculate unique exposed population.</small>
 
             </div>
 
@@ -2544,6 +2544,8 @@ function clearResults(){
     $('kLength').textContent = selectedAOI ? 'Awaiting fetch' : '—';
     $('kHigh').textContent = selectedAOI ? 'Pending' : '—';
     $('kExposure').textContent = selectedAOI ? 'Pending' : '—';
+    $('kExposureDetail').textContent =
+        selectedAOI ? 'Run analysis to calculate unique exposure.' : 'No area selected.';
 
     $('priorityTable').innerHTML =
         '<tr><td colspan="4">Fetch roads, then run priority analysis.</td></tr>';
@@ -5302,6 +5304,10 @@ function updateAnalytics(){
     $('kExposure').title =
         uniqueExposurePercent.toFixed(1)+
         '% of the selected-area population; overlapping road buffers counted once.';
+
+    $('kExposureDetail').textContent =
+        uniqueExposurePercent.toFixed(1)+
+        '% of selected-area population; overlaps removed.';
 
 
     const groups = [
