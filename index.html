@@ -1300,12 +1300,12 @@ th{
             <div class="kpi">
 
                 <div class="name">
-                    ROAD POPULATION EXPOSURE
+                    UNIQUE POPULATION EXPOSED
                 </div>
 
                 <div class="value" id="kExposure">0</div>
 
-                <small>Summed road-level estimates</small>
+                <small>Residents counted once across all road buffers</small>
 
             </div>
 
@@ -1326,7 +1326,11 @@ th{
 
         <div class="section">
 
-            <h3>Population exposure by priority</h3>
+            <h3>Road-segment exposure by priority (overlapping)</h3>
+
+            <div class="small kpi-unique-exposure-note">
+                Segment exposure estimates overlap and are not unique residents. The main KPI above uses the union of all road buffers and counts each EA population allocation only once.
+            </div>
 
             <div class="chart-box">
                 <canvas id="exposureChart"></canvas>
@@ -1484,6 +1488,8 @@ let selectedRoads = null;
 let selectedDrains = null;
 
 let results = [];
+let uniqueExposedPopulation = 0;
+let uniqueExposurePercent = 0;
 
 let adminLayer = null;
 let eaLayer = null;
@@ -2527,6 +2533,8 @@ function createAOI(features){
 function clearResults(){
 
     results = [];
+    uniqueExposedPopulation = 0;
+    uniqueExposurePercent = 0;
 
     removeLayer(resultLayer);
     resultLayer = null;
@@ -3592,9 +3600,8 @@ function bboxOverlap(a,b){
 
 }
 
-function buildAreaSpatialIndex(polygons){
+function buildAreaSpatialIndex(polygons,cellSize=0.05){
 
-    const cellSize = 0.05;
     const grid = new Map();
 
     function cellRange(box){
@@ -4494,71 +4501,307 @@ function boundsIntersect(a,b){
 
 
 /* ============================================================
-   ROAD POPULATION EXPOSURE
+   UNIQUE POPULATION EXPOSED
 ============================================================ */
 
-function estimateRoadExposure(buffer){
+function estimateRoadExposure(buffer,eaSpatialIndex){
 
-    if(!buffer)return 0;
-
+    if(!buffer || !selectedEAs.length)return 0;
 
     let total = 0;
 
+    const candidateIndices = eaSpatialIndex
+        ? candidateAreasForLine(buffer,eaSpatialIndex)
+        : selectedEAs.map((_,i)=>i);
 
-    for(const ea of selectedEAs){
+    for(const index of candidateIndices){
 
+        const ea = selectedEAs[index];
 
-        if(!boundsIntersect(buffer,ea))continue;
-
+        if(!ea || !boundsIntersect(buffer,ea))continue;
 
         try{
 
-
             const intersection = turf.intersect(
-
-                turf.featureCollection([
-
-                    buffer,
-
-                    ea
-
-                ])
-
+                turf.featureCollection([buffer,ea])
             );
-
 
             if(!intersection)continue;
 
-
             const eaArea = turf.area(ea);
-
 
             if(eaArea<=0)continue;
 
-
             const fraction = Math.min(
-
                 1,
-
                 turf.area(intersection)/eaArea
-
             );
 
-
             total +=
-
                 num(ea.properties.allocated_population)*fraction;
-
 
         }catch(e){}
 
     }
 
-
-    return total;
+    // A single road's exposure estimate cannot exceed the
+    // selected area's population.
+    return Math.min(total,selectedPopulation);
 
 }
 
+/* ============================================================
+   UNIQUE POPULATION EXPOSED TO THE WHOLE SELECTED ROAD NETWORK
+
+   This is the corrected dashboard KPI.
+
+   1. Buffer all selected road segments by the chosen distance.
+   2. Index those buffers spatially.
+   3. For each selected EA, intersect only nearby road buffers.
+   4. Union intersections within that EA before measuring area.
+   5. Allocate EA population from the covered-area fraction.
+
+   Overlapping road buffers are dissolved before population is
+   counted, so one resident is counted once, not once per road.
+============================================================ */
+
+async function calculateUniqueRoadExposure(roads,areas,radiusMeters){
+
+    if(!roads.length || !areas.length){
+        return {
+            population:0,
+            percent:0,
+            byEA:[],
+            method:'No roads or selected EAs'
+        };
+    }
+
+    const roadBuffers = [];
+
+    // Build one buffer per selected road segment.
+    for(let i=0;i<roads.length;i++){
+
+        try{
+
+            const buffer = turf.buffer(
+                roads[i],
+                radiusMeters/1000,
+                {units:'kilometers'}
+            );
+
+            if(buffer && buffer.geometry){
+                roadBuffers.push(buffer);
+            }
+
+        }catch(e){}
+
+        if(i>0 && i%250===0){
+            status(
+                'analysisStatus',
+                'Preparing unique road-buffer coverage: '+
+                format(i)+' / '+format(roads.length)+' road segments.'
+            );
+            await new Promise(resolve=>setTimeout(resolve,0));
+        }
+
+    }
+
+    if(!roadBuffers.length){
+        return {
+            population:0,
+            percent:0,
+            byEA:[],
+            method:'No valid road buffers'
+        };
+    }
+
+    // Small grid cells narrow the candidate buffer search around each EA.
+    const bufferIndex = buildAreaSpatialIndex(
+        roadBuffers,
+        0.01
+    );
+
+    let totalUniquePopulation = 0;
+    const byEA = [];
+
+    for(let i=0;i<areas.length;i++){
+
+        const ea = areas[i];
+        const eaArea = turf.area(ea);
+        const allocatedPopulation = num(
+            ea.properties?.allocated_population
+        );
+
+        if(eaArea<=0 || allocatedPopulation<=0){
+            byEA.push({
+                eaId:ea.properties?.ea_identifier||i+1,
+                exposedPopulation:0,
+                coveredFraction:0
+            });
+            continue;
+        }
+
+        // Candidate road buffers whose bounding boxes overlap this EA.
+        const candidateIndices = candidateAreasForLine(
+            ea,
+            bufferIndex
+        );
+
+        const intersections = [];
+
+        for(const bufferIndexValue of candidateIndices){
+
+            const roadBuffer = roadBuffers[bufferIndexValue];
+
+            if(!boundsIntersect(ea,roadBuffer))continue;
+
+            try{
+
+                const intersection = turf.intersect(
+                    turf.featureCollection([
+                        ea,
+                        roadBuffer
+                    ])
+                );
+
+                if(intersection && intersection.geometry){
+                    intersections.push(intersection);
+                }
+
+            }catch(e){}
+
+        }
+
+        let coveredGeometry = null;
+
+        if(intersections.length===1){
+
+            coveredGeometry = intersections[0];
+
+        }else if(intersections.length>1){
+
+            // Turf union removes overlaps between all road buffers
+            // inside this EA before computing the covered area.
+            try{
+
+                coveredGeometry = turf.union(
+                    turf.featureCollection(intersections)
+                );
+
+            }catch(unionError){
+
+                // Incremental union is a fallback for collections
+                // that fail as one large union.
+                let merged = intersections[0];
+
+                try{
+
+                    for(let j=1;j<intersections.length;j++){
+
+                        const next = turf.union(
+                            turf.featureCollection([
+                                merged,
+                                intersections[j]
+                            ])
+                        );
+
+                        if(next && next.geometry){
+                            merged = next;
+                        }else{
+                            throw new Error('Incremental polygon union returned no geometry.');
+                        }
+
+                    }
+
+                    coveredGeometry = merged;
+
+                }catch(incrementalError){
+
+                    console.warn(
+                        'Unique coverage union failed for EA',
+                        ea.properties?.ea_identifier||i,
+                        unionError,
+                        incrementalError
+                    );
+
+                }
+
+            }
+
+        }
+
+        let coveredFraction = 0;
+
+        if(coveredGeometry){
+
+            const coveredArea = turf.area(coveredGeometry);
+
+            coveredFraction = Math.max(
+                0,
+                Math.min(1,coveredArea/eaArea)
+            );
+
+        }
+
+        const uniqueEAExposure = Math.min(
+            allocatedPopulation,
+            allocatedPopulation*coveredFraction
+        );
+
+        totalUniquePopulation += uniqueEAExposure;
+
+        byEA.push({
+
+            eaId:ea.properties?.ea_identifier||i+1,
+
+            population:allocatedPopulation,
+
+            coveredFraction,
+
+            exposedPopulation:uniqueEAExposure,
+
+            intersectingRoadBuffers:intersections.length
+
+        });
+
+        if(i>0 && i%50===0){
+
+            const progress = Math.round(
+                ((i+1)/areas.length)*100
+            );
+
+            status(
+                'analysisStatus',
+                'Calculating unique exposed population: '+
+                format(i+1)+' / '+format(areas.length)+
+                ' EAs ('+progress+'%).'
+            );
+
+            await new Promise(resolve=>setTimeout(resolve,0));
+
+        }
+
+    }
+
+    // Numerical guard: unique exposure cannot exceed the selected population.
+    totalUniquePopulation = Math.min(
+        selectedPopulation,
+        Math.max(0,totalUniquePopulation)
+    );
+
+    const percent = selectedPopulation>0
+        ? 100*totalUniquePopulation/selectedPopulation
+        : 0;
+
+    return {
+        population:totalUniquePopulation,
+        percent,
+        byEA,
+        roadBufferCount:roadBuffers.length,
+        method:'EA-wise union of selected road buffers; overlapping buffers counted once'
+    };
+
+}
 
 /* ============================================================
    DRAINAGE PROXIMITY
@@ -4696,88 +4939,53 @@ function updateAnalysisAvailability(){
 
 $('analyse').onclick=async()=>{
 
-
     if(!selectedAOI){
-
-        alert(
-            'Select the administrative area first.'
-        );
-
+        alert('Select the administrative area first.');
         return;
-
     }
-
 
     if(!selectedRoads?.features.length){
-
-        alert(
-            'Fetch or upload roads for the selected area.'
-        );
-
+        alert('Fetch or upload roads for the selected area.');
         return;
-
     }
-
 
     if(!selectedEAs.length){
-
-        alert(
-            'Load EA population data for the selected area.'
-        );
-
+        alert('Load EA population data for the selected area.');
         return;
-
     }
 
-
     const roads = selectedRoads.features;
-
     const w = areaWeights();
-
+    const radiusMeters = num($('buffer').value);
 
     $('analyse').disabled = true;
-
     $('progressBar').style.width = '0%';
-
-
-    status(
-
-        'analysisStatus',
-
-        'Calculating selected-area population exposure...'
-
-    );
-
 
     try{
 
-
         const raw = [];
 
+        // Spatial index for selected EA polygons. Each road buffer
+        // is tested only against nearby EAs, not every EA in the LGA.
+        const eaSpatialIndex = buildAreaSpatialIndex(
+            selectedEAs,
+            0.01
+        );
 
         for(let i=0;i<roads.length;i++){
 
-
             const road = roads[i];
-
 
             const buffer = makeRoadBuffer(road);
 
-
             const exposure = estimateRoadExposure(
-                buffer
+                buffer,
+                eaSpatialIndex
             );
 
+            const importance = roadImportance(road);
 
-            const importance = roadImportance(
-                road
-            );
-
-
-            const drainage = drainageProximity(
-                road
-            );
-
+            const drainage = drainageProximity(road);
 
             raw.push({
 
@@ -4785,18 +4993,14 @@ $('analyse').onclick=async()=>{
 
                 id:
                     road.properties?.osm_id||
-
                     road.properties?.id||
-
                     road.properties?.source_feature_index||
-
                     i+1,
 
                 name:featureName(road,i),
 
                 class:
                     road.properties?.highway||
-
                     'Not specified',
 
                 length:lineLength(road),
@@ -4809,165 +5013,122 @@ $('analyse').onclick=async()=>{
 
             });
 
-
-            if(i%10===0){
+            if(i%25===0){
 
                 const percent = Math.round(
-
-                    ((i+1)/roads.length)*100
-
+                    ((i+1)/roads.length)*55
                 );
 
-
-                $('progressBar').style.width =
-                    percent+'%';
-
+                $('progressBar').style.width = percent+'%';
 
                 status(
-
                     'analysisStatus',
-
-                    `Processing selected-area road segment ${format(i+1)} of ${format(roads.length)} (${percent}%).`
-
+                    'Calculating individual road-segment exposure: '+
+                    format(i+1)+' / '+format(roads.length)+'.'
                 );
 
-
-                await new Promise(resolve=>
-
-                    setTimeout(resolve,0)
-
-                );
+                await new Promise(resolve=>setTimeout(resolve,0));
 
             }
 
         }
 
+        // Calculate exposure of the complete road network.
+        // This unions overlapping road buffers within each EA and
+        // counts the allocated population of that EA only once.
+        status(
+            'analysisStatus',
+            'Calculating unique population exposed to the selected road network...'
+        );
+
+        const uniqueResult = await calculateUniqueRoadExposure(
+            roads,
+            selectedEAs,
+            radiusMeters
+        );
+
+        uniqueExposedPopulation = uniqueResult.population;
+        uniqueExposurePercent = uniqueResult.percent;
 
         const maxPop = Math.max(
-
             ...raw.map(r=>r.exposure),
-
             0
-
         );
-
 
         const minPop = Math.min(
-
             ...raw.map(r=>r.exposure),
-
             0
-
         );
-
 
         results = raw.map(r=>{
 
-
             const popScore = normalize(
-
                 r.exposure,
-
                 minPop,
-
                 maxPop
-
             );
-
 
             const score = weightedScore(
-
                 popScore,
-
                 r.importance,
-
                 r.drainage,
-
                 w,
-
                 Boolean(selectedDrains?.features.length)
-
             );
 
-
             return {
-
                 ...r,
-
                 popScore,
-
                 score:Number(score.toFixed(2)),
-
                 priority:classify(score)
-
             };
-
 
         })
 
-
         .filter(r=>
-
             r.exposure>=num($('minPop').value)
-
         )
 
-
         .sort((a,b)=>
-
             b.score-a.score
-
         );
-
 
         drawPriorityLayer();
-
         updateAnalytics();
 
+        $('exportCSV').disabled = results.length===0;
+        $('exportGeo').disabled = results.length===0;
+        $('exportEA').disabled = selectedEAs.length===0;
 
-        $('exportCSV').disabled =
-            results.length===0;
-
-        $('exportGeo').disabled =
-            results.length===0;
-
-        $('exportEA').disabled =
-            selectedEAs.length===0;
-
+        $('progressBar').style.width = '100%';
 
         status(
-
             'analysisStatus',
-
-            `Analysis completed for ${selectionTitle()}. ${format(results.length)} roads ranked. Population base: ${format(selectedPopulation)}.`
-
+            'Completed for '+selectionTitle()+'. '+
+            format(results.length)+' road segments ranked. '+
+            'Unique population exposed: '+
+            format(uniqueExposedPopulation)+' ('+
+            uniqueExposurePercent.toFixed(1)+'% of selected population).'
         );
-
 
     }catch(e){
 
         console.error(e);
 
-        alert(
-            'Analysis failed: '+e.message
-        );
+        alert('Analysis failed: '+e.message);
 
         status(
             'analysisStatus',
-            e.message
+            'Analysis failed: '+e.message
         );
-
 
     }finally{
 
         $('analyse').disabled = false;
 
-        $('progressBar').style.width = '100%';
-
     }
 
 };
-
 
 /* ============================================================
    PRIORITY MAP
@@ -5135,16 +5296,12 @@ function updateAnalytics(){
 
 
     $('kExposure').textContent = format(
-
-        results.reduce(
-
-            (s,r)=>s+r.exposure,
-
-            0
-
-        )
-
+        uniqueExposedPopulation
     );
+
+    $('kExposure').title =
+        uniqueExposurePercent.toFixed(1)+
+        '% of the selected-area population; overlapping road buffers counted once.';
 
 
     const groups = [
@@ -5257,7 +5414,7 @@ function updateAnalytics(){
 
                 datasets:[{
 
-                    label:'Summed road-level population exposure',
+                    label:'Segment exposure — overlapping, non-unique',
 
                     data:groups.map(g=>
 
