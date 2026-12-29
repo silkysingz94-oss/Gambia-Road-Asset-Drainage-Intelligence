@@ -2540,9 +2540,22 @@ function clearResults(){
     removeLayer(resultLayer);
     resultLayer = null;
 
-    // These are workflow states, not zero-valued observations.
-    $('kRoad').textContent = selectedAOI ? 'Awaiting fetch' : '—';
-    $('kLength').textContent = selectedAOI ? 'Awaiting fetch' : '—';
+    // Clearing analysis results must not clear already-fetched road metrics.
+    // Road KPIs describe the loaded road dataset; priority KPIs describe the
+    // latest analysis run and can therefore return to Pending independently.
+    if(selectedRoads && Array.isArray(selectedRoads.features)){
+        const roadCount = selectedRoads.features.length;
+        const roadLengthKm = selectedRoads.features.reduce(
+            (sum,feature)=>sum+lineLength(feature),
+            0
+        );
+        $('kRoad').textContent = format(roadCount);
+        $('kLength').textContent =
+            roadLengthKm.toLocaleString('en-US',{maximumFractionDigits:1})+' km';
+    }else{
+        $('kRoad').textContent = selectedAOI ? 'Awaiting fetch' : '—';
+        $('kLength').textContent = selectedAOI ? 'Awaiting fetch' : '—';
+    }
     $('kHigh').textContent = selectedAOI ? 'Pending' : '—';
     $('kExposure').textContent = selectedAOI ? 'Pending' : '—';
     $('kExposureDetail').textContent =
