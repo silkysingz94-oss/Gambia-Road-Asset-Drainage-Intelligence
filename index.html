@@ -3343,198 +3343,102 @@ function drawAreaMapLabel(){
    FETCH OSM DATA FOR SELECTED AOI
 ============================================================ */
 
-async function fetchOSM(kind){
+async function fetchOSM(kind,onAttempt){
 
     if(!selectedAOI){
-
-        throw new Error(
-            'Select a Region/LGA before fetching data.'
-        );
-
+        throw new Error('Select a Region/LGA before fetching data.');
     }
 
-
     const bounds = turf.bbox(selectedAOI);
+    const margin = 0.003;
+    const south = Math.max(-90,bounds[1]-margin);
+    const west = Math.max(-180,bounds[0]-margin);
+    const north = Math.min(90,bounds[3]+margin);
+    const east = Math.min(180,bounds[2]+margin);
+    const tag = kind==='roads'?'highway':'waterway';
 
-
-    const margin = 0.015;
-
-
-    const south = Math.max(
-        -90,
-        bounds[1]-margin
-    );
-
-
-    const west = Math.max(
-        -180,
-        bounds[0]-margin
-    );
-
-
-    const north = Math.min(
-        90,
-        bounds[3]+margin
-    );
-
-
-    const east = Math.min(
-        180,
-        bounds[2]+margin
-    );
-
-
-    const tag = kind==='roads'?
-
-        'highway':
-
-        'waterway';
-
-
-    const query = `
-
-        [out:json][timeout:180];
-
-        way(${south},${west},${north},${east})
-        ["${tag}"];
-
-        out geom;
-
-    `;
-
+    const query = '[out:json][timeout:45];way('+south+','+west+','+north+','+east+')["'+tag+'"];out geom;';
 
     const endpoints = [
-
         'https://overpass-api.de/api/interpreter',
-
         'https://overpass.kumi.systems/api/interpreter',
-
         'https://overpass.private.coffee/api/interpreter',
-
         'https://overpass.nchc.org.tw/api/interpreter'
-
     ];
 
-
     let data = null;
+    let errors = [];
 
-    let lastError = null;
+    for(let i=0;i<endpoints.length;i++){
 
-
-    for(const url of endpoints){
+        const url = endpoints[i];
+        const controller = new AbortController();
+        const timeoutId = setTimeout(()=>controller.abort(),30000);
 
         try{
 
-            const response = await fetch(
+            if(onAttempt)onAttempt({
+                endpoint:i+1,
+                total:endpoints.length,
+                url
+            });
 
-                url,
-
-                {
-
-                    method:'POST',
-
-                    headers:{
-
-                        'Content-Type':
-                        'application/x-www-form-urlencoded'
-
-                    },
-
-                    body:'data='+encodeURIComponent(query)
-
-                }
-
-            );
-
+            const response = await fetch(url,{
+                method:'POST',
+                headers:{
+                    'Content-Type':'application/x-www-form-urlencoded'
+                },
+                body:'data='+encodeURIComponent(query),
+                signal:controller.signal
+            });
 
             if(!response.ok){
-
-                throw new Error(
-                    'HTTP '+response.status
-                );
-
+                throw new Error('HTTP '+response.status);
             }
 
-
             data = await response.json();
-
             break;
-
 
         }catch(e){
 
-            lastError = e;
+            const message = e.name==='AbortError'
+                ? 'request timed out after 30 seconds'
+                : (e.message||'network error');
 
+            errors.push(new URL(url).hostname+': '+message);
+
+        }finally{
+            clearTimeout(timeoutId);
         }
-
     }
-
 
     if(!data){
-
         throw new Error(
-
-            lastError?.message||
-
-            'OpenStreetMap Overpass service unavailable.'
-
+            'All OpenStreetMap Overpass servers failed. '+
+            errors.join(' | ')
         );
-
     }
-
 
     const features = [];
 
-
-    data.elements
-
-        .filter(e=>
-
-            e.type==='way' &&
-
-            e.geometry &&
-
-            e.geometry.length>=2
-
-        )
-
+    (data.elements||[])
+        .filter(e=>e.type==='way' && e.geometry && e.geometry.length>=2)
         .forEach(e=>{
-
-
-            const coordinates = e.geometry.map(p=>[
-
-                p.lon,
-
-                p.lat
-
-            ]);
-
-
+            const coordinates = e.geometry.map(p=>[p.lon,p.lat]);
             features.push(
-
-                turf.lineString(
-
-                    coordinates,
-
-                    {
-
-                        ...(e.tags||{}),
-
-                        osm_id:e.id
-
-                    }
-
-                )
-
+                turf.lineString(coordinates,{
+                    ...(e.tags||{}),
+                    osm_id:e.id
+                })
             );
-
         });
-
 
     return turf.featureCollection(features);
 
 }
 
+/* ============================================================
+   LINE GEOMETRY HELPERS
 
 /* ============================================================
    LINE GEOMETRY HELPERS
@@ -3601,42 +3505,80 @@ function bboxOverlap(a,b){
 
 }
 
-function buildAreaSpatialIndex(polygons,cellSize=0.05){
+function buildAreaSpatialIndex(polygons,cellSize=0.01){
 
     const grid = new Map();
+    const boxes = [];
 
     function cellRange(box){
-
         return {
             minX:Math.floor((box[0]+180)/cellSize),
             maxX:Math.floor((box[2]+180)/cellSize),
             minY:Math.floor((box[1]+90)/cellSize),
             maxY:Math.floor((box[3]+90)/cellSize)
         };
-
     }
 
     polygons.forEach((feature,index)=>{
-
         const box = turf.bbox(feature);
+        boxes[index] = box;
         const range = cellRange(box);
 
         for(let x=range.minX;x<=range.maxX;x++){
             for(let y=range.minY;y<=range.maxY;y++){
-
                 const key = x+':'+y;
-
                 if(!grid.has(key)) grid.set(key,[]);
-
                 grid.get(key).push(index);
-
             }
         }
-
     });
 
-    return {grid,polygons,cellSize,cellRange};
+    return {grid,polygons,boxes,cellSize,cellRange};
+}
 
+function candidateAreasForLine(line,index){
+
+    const box = turf.bbox(line);
+    const range = index.cellRange(box);
+    const found = new Set();
+
+    for(let x=range.minX;x<=range.maxX;x++){
+        for(let y=range.minY;y<=range.maxY;y++){
+            const candidates = index.grid.get(x+':'+y)||[];
+            candidates.forEach(i=>found.add(i));
+        }
+    }
+
+    return [...found].filter(i=>bboxOverlap(box,index.boxes[i]));
+}
+
+function pointAreaIndex(lon,lat,index){
+
+    const x = Math.floor((lon+180)/index.cellSize);
+    const y = Math.floor((lat+90)/index.cellSize);
+    const candidates = index.grid.get(x+':'+y)||[];
+
+    if(!candidates.length)return -1;
+
+    const point = turf.point([lon,lat]);
+
+    for(const i of candidates){
+        const box = index.boxes[i];
+        if(lon<box[0] || lon>box[2] || lat<box[1] || lat>box[3])continue;
+
+        try{
+            if(turf.booleanPointInPolygon(point,index.polygons[i]))return i;
+        }catch(e){}
+    }
+
+    return -1;
+}
+
+function approxDistanceKm(a,b){
+    const meanLat = (a[1]+b[1])*0.5*Math.PI/180;
+    const dx = (b[0]-a[0])*111.32*Math.cos(meanLat);
+    const dy = (b[1]-a[1])*110.574;
+    return Math.sqrt(dx*dx+dy*dy);
 }
 
 function candidateAreasForLine(line,index){
@@ -3806,65 +3748,178 @@ function clipLineToPolygon(line,polygon){
 
 }
 
-function clipToSelectedArea(source){
+async function clipToSelectedArea(source,onProgress){
 
     if(!source || !selectedAOI){
         return turf.featureCollection([]);
     }
 
     const areas = selectedAdminFeatures;
-
-    if(!areas.length){
-        return turf.featureCollection([]);
-    }
-
-    // Index administrative/EA polygons once. Each OSM road is only
-    // tested against nearby polygons rather than all 2,300+ Brikama EAs.
-    const spatialIndex = buildAreaSpatialIndex(areas);
+    if(!areas.length)return turf.featureCollection([]);
 
     const features = [];
+    const yieldUI = ()=>new Promise(resolve=>setTimeout(resolve,0));
 
-    source.features.forEach((original,index)=>{
+    if(adminUsesEAFeatures){
 
-        getLineParts(original).forEach((part,partIndex)=>{
+        const spatialIndex = buildAreaSpatialIndex(areas,0.01);
+        const maxStepKm = 0.10;
+        let processed = 0;
+        let retained = 0;
 
-            const candidates = candidateAreasForLine(
-                part,
-                spatialIndex
-            );
+        for(let sourceIndex=0;sourceIndex<source.features.length;sourceIndex++){
 
-            candidates.forEach(areaIndex=>{
+            const original = source.features[sourceIndex];
+            const parts = getLineParts(original);
 
-                const polygon = areas[areaIndex];
+            for(let partIndex=0;partIndex<parts.length;partIndex++){
 
-                const pieces = clipLineToPolygon(
-                    part,
-                    polygon
-                );
+                const coordinates = parts[partIndex].geometry.coordinates;
+                if(!coordinates || coordinates.length<2)continue;
 
-                pieces.forEach((piece,pieceIndex)=>{
+                let activeCoordinates = [];
+                let activeAreaIndex = -1;
+                let pieceIndex = 0;
 
-                    piece.properties = {
-                        ...(original.properties||{}),
-                        source_feature_index:index,
-                        source_part_index:partIndex,
-                        clipped_piece_index:pieceIndex,
-                        admin_polygon_index:areaIndex,
-                        admin_region:polygon.properties?.[adminFields.region]||'',
-                        admin_district:polygon.properties?.[adminFields.district]||'',
-                        admin_ward:polygon.properties?.[adminFields.ward]||'',
-                        __selectedAOI:true
-                    };
+                const flush = ()=>{
+                    if(activeCoordinates.length>=2){
+                        const area = areas[activeAreaIndex];
+                        const props = {
+                            ...(original.properties||{}),
+                            source_feature_index:sourceIndex,
+                            source_part_index:partIndex,
+                            clipped_piece_index:pieceIndex++,
+                            admin_polygon_index:activeAreaIndex,
+                            admin_region:area?.properties?.[adminFields.region]||'',
+                            admin_district:area?.properties?.[adminFields.district]||'',
+                            admin_ward:area?.properties?.[adminFields.ward]||'',
+                            __selectedAOI:true,
+                            clipping_method:'EA spatial sampling (100 m)'
+                        };
+                        features.push(turf.lineString(activeCoordinates,props));
+                        retained++;
+                    }
+                    activeCoordinates = [];
+                    activeAreaIndex = -1;
+                };
 
-                    features.push(piece);
+                for(let c=0;c<coordinates.length-1;c++){
+
+                    const p1 = coordinates[c];
+                    const p2 = coordinates[c+1];
+                    const distanceKm = approxDistanceKm(p1,p2);
+
+                    if(!Number.isFinite(distanceKm) || distanceKm<=0)continue;
+
+                    const steps = Math.max(1,Math.ceil(distanceKm/maxStepKm));
+
+                    for(let step=0;step<steps;step++){
+
+                        const t0 = step/steps;
+                        const t1 = (step+1)/steps;
+                        const a = [
+                            p1[0]+(p2[0]-p1[0])*t0,
+                            p1[1]+(p2[1]-p1[1])*t0
+                        ];
+                        const b = [
+                            p1[0]+(p2[0]-p1[0])*t1,
+                            p1[1]+(p2[1]-p1[1])*t1
+                        ];
+                        const midLon = (a[0]+b[0])*0.5;
+                        const midLat = (a[1]+b[1])*0.5;
+                        const areaIndex = pointAreaIndex(midLon,midLat,spatialIndex);
+
+                        if(areaIndex>=0){
+
+                            if(
+                                activeCoordinates.length &&
+                                (
+                                    Math.abs(activeCoordinates[activeCoordinates.length-1][0]-a[0])>1e-8 ||
+                                    Math.abs(activeCoordinates[activeCoordinates.length-1][1]-a[1])>1e-8
+                                )
+                            ){
+                                flush();
+                            }
+
+                            if(!activeCoordinates.length){
+                                activeCoordinates = [a,b];
+                                activeAreaIndex = areaIndex;
+                            }else{
+                                activeCoordinates.push(b);
+                            }
+
+                        }else{
+                            flush();
+                        }
+                    }
+                }
+
+                flush();
+            }
+
+            processed++;
+
+            if(processed%50===0 || processed===source.features.length){
+                if(onProgress)onProgress({
+                    processed,
+                    total:source.features.length,
+                    retained
+                });
+                await yieldUI();
+            }
+        }
+
+    }else{
+
+        // For user-supplied administrative polygons (usually a small number),
+        // retain exact Turf line/polygon clipping but yield to the browser.
+        const spatialIndex = buildAreaSpatialIndex(areas,0.05);
+        let processed = 0;
+
+        for(let sourceIndex=0;sourceIndex<source.features.length;sourceIndex++){
+
+            const original = source.features[sourceIndex];
+
+            getLineParts(original).forEach((part,partIndex)=>{
+
+                const candidates = candidateAreasForLine(part,spatialIndex);
+
+                candidates.forEach(areaIndex=>{
+
+                    const polygon = areas[areaIndex];
+                    const pieces = clipLineToPolygon(part,polygon);
+
+                    pieces.forEach((piece,pieceIndex)=>{
+                        piece.properties = {
+                            ...(original.properties||{}),
+                            source_feature_index:sourceIndex,
+                            source_part_index:partIndex,
+                            clipped_piece_index:pieceIndex,
+                            admin_polygon_index:areaIndex,
+                            admin_region:polygon.properties?.[adminFields.region]||'',
+                            admin_district:polygon.properties?.[adminFields.district]||'',
+                            admin_ward:polygon.properties?.[adminFields.ward]||'',
+                            __selectedAOI:true
+                        };
+                        features.push(piece);
+                    });
 
                 });
 
             });
 
-        });
+            processed++;
 
-    });
+            if(processed%15===0 || processed===source.features.length){
+                if(onProgress)onProgress({
+                    processed,
+                    total:source.features.length,
+                    retained:features.length
+                });
+                await yieldUI();
+            }
+        }
+    }
 
     return turf.featureCollection(features);
 
@@ -3872,94 +3927,76 @@ function clipToSelectedArea(source){
 
 /* ============================================================
    DRAW ROADS
+
+/* ============================================================
+   DRAW ROADS
 ============================================================ */
 
-function drawRoads(){
+async function drawRoads(){
 
     removeLayer(roadLayer);
 
-    roadLayer = L.geoJSON(
-
-        selectedRoads,
-
-        {
-
-            style:{
-
-                color:'#8c6c45',
-
-                weight:1.8,
-
-                opacity:.9
-
-            },
-
-
-            onEachFeature:(f,layer)=>{
-
-                layer.bindPopup(`
-
-                    <b>${safe(featureName(f,0))}</b><br>
-
-                    Road class:
-                    ${safe(f.properties?.highway||'Not specified')}<br>
-
-                    Study area:
-                    ${safe(selectionTitle())}
-
-                `);
-
-            }
-
-        }
-
-    ).addTo(map);
-
-
     const totalLength = selectedRoads.features.reduce(
-
         (sum,f)=>sum+lineLength(f),
-
         0
-
     );
 
-
-    $('kRoad').textContent = format(
-        selectedRoads.features.length
-    );
-
-
+    $('kRoad').textContent = format(selectedRoads.features.length);
     $('kLength').textContent =
-
-        totalLength.toLocaleString(
-
-            'en-US',
-
-            {maximumFractionDigits:1}
-
-        )+' km';
-
-    // Priority classification is calculated only after RUN ANALYSIS.
+        totalLength.toLocaleString('en-US',{maximumFractionDigits:1})+' km';
     $('kHigh').textContent = 'Pending';
     $('kExposure').textContent = 'Pending';
 
+    roadLayer = L.geoJSON(null,{
+        renderer:L.canvas({padding:0.5}),
+        style:{
+            color:'#8c6c45',
+            weight:1.8,
+            opacity:0.9
+        },
+        onEachFeature:(f,layer)=>{
+            layer.bindPopup(
+                '<b>'+safe(featureName(f,0))+'</b><br>'+
+                'Road class: '+safe(f.properties?.highway||'Not specified')+'<br>'+
+                'Study area: '+safe(selectionTitle())
+            );
+        }
+    }).addTo(map);
+
+    const features = selectedRoads.features;
+    const batchSize = 300;
+
+    for(let i=0;i<features.length;i+=batchSize){
+
+        roadLayer.addData({
+            type:'FeatureCollection',
+            features:features.slice(i,i+batchSize)
+        });
+
+        if(i===0 || (i+batchSize)%900===0 || i+batchSize>=features.length){
+            status(
+                'roadStatus',
+                'Roads clipped: '+format(features.length)+
+                '. Drawing on map: '+format(Math.min(i+batchSize,features.length))+
+                ' / '+format(features.length)+'.'
+            );
+            await new Promise(resolve=>setTimeout(resolve,0));
+        }
+    }
 
     status(
-
         'roadStatus',
-
-        `${format(selectedRoads.features.length)} road segments clipped to selected area. Road length: ${totalLength.toFixed(2)} km.`
-
+        format(features.length)+' road segments clipped to selected area. Road length: '+
+        totalLength.toFixed(2)+' km.'
     );
 
-
     updateAnalysisAvailability();
-
     refreshMapSize();
 
 }
 
+/* ============================================================
+   DRAW DRAINAGE
 
 /* ============================================================
    DRAW DRAINAGE
@@ -4012,81 +4049,95 @@ function drawDrainage(){
 $('fetchRoads').onclick=async()=>{
 
     if(!selectedAOI){
-
-        alert(
-            'Select a Region/LGA first.'
-        );
-
+        alert('Select a Region/LGA first.');
         return;
-
     }
 
-
     $('fetchRoads').disabled = true;
-
-
-    status(
-
-        'roadStatus',
-
-        'Retrieving selected-area roads from OpenStreetMap...'
-
-    );
-
+    clearResults();
+    $('kRoad').textContent = 'Fetching...';
+    $('kLength').textContent = 'Fetching...';
 
     try{
 
-
-        roadSource = await fetchOSM('roads');
-
+        status('roadStatus','Connecting to OpenStreetMap Overpass...');
+        roadSource = await fetchOSM('roads',info=>{
+            status(
+                'roadStatus',
+                'Requesting road data from Overpass server '+
+                info.endpoint+' of '+info.total+' ('+
+                new URL(info.url).hostname+').'
+            );
+        });
 
         const rawRoadCount = roadSource.features.length;
 
-        selectedRoads = clipToSelectedArea(roadSource);
-
-        clearResults();
-
-        drawRoads();
-
-        if(!selectedRoads.features.length){
-
-            status(
-                'roadStatus',
-                `Overpass returned ${format(rawRoadCount)} source ways for the selected bounding extent, but 0 clipped pieces were retained. Check the selected boundary geometry or road coverage.`
-            );
-
-        }else{
-
-            status(
-                'roadStatus',
-                `Fetched ${format(rawRoadCount)} OSM ways; retained ${format(selectedRoads.features.length)} clipped road segments inside ${selectionTitle()}.`
-            );
-
+        if(!rawRoadCount){
+            selectedRoads = turf.featureCollection([]);
+            $('kRoad').textContent = '0';
+            $('kLength').textContent = '0 km';
+            status('roadStatus','OpenStreetMap returned no road ways in the selected extent.');
+            updateAnalysisAvailability();
+            return;
         }
 
+        $('kRoad').textContent = 'Clipping...';
+        $('kLength').textContent = 'Calculating...';
+
+        status(
+            'roadStatus',
+            'Received '+format(rawRoadCount)+
+            ' OSM ways. Clipping them to the selected boundary...'
+        );
+
+        selectedRoads = await clipToSelectedArea(roadSource,progress=>{
+            status(
+                'roadStatus',
+                'Clipping selected-area roads: '+
+                format(progress.processed)+' / '+format(progress.total)+
+                ' OSM ways processed; '+format(progress.retained)+
+                ' clipped segments retained.'
+            );
+        });
+
+        if(!selectedRoads.features.length){
+            $('kRoad').textContent = '0';
+            $('kLength').textContent = '0 km';
+            status(
+                'roadStatus',
+                'Overpass returned '+format(rawRoadCount)+
+                ' source ways, but no road pieces fell inside the selected boundary.'
+            );
+            updateAnalysisAvailability();
+            return;
+        }
+
+        clearResults();
+        $('kRoad').textContent = format(selectedRoads.features.length);
+        status(
+            'roadStatus',
+            'Clipping complete. Rendering '+format(selectedRoads.features.length)+
+            ' selected-area road segments...'
+        );
+
+        await drawRoads();
 
     }catch(e){
 
-        status(
-
-            'roadStatus',
-
-            'Road retrieval error: '+e.message
-
-        );
-
-
+        status('roadStatus','Road retrieval failed: '+e.message);
+        $('kRoad').textContent = 'Unavailable';
+        $('kLength').textContent = 'Unavailable';
+        console.error(e);
         alert(e.message);
 
-
     }finally{
-
         $('fetchRoads').disabled = !selectedAOI;
-
     }
 
 };
 
+/* ============================================================
+   FETCH SELECTED AREA DRAINAGE
 
 /* ============================================================
    FETCH SELECTED AREA DRAINAGE
@@ -4123,8 +4174,9 @@ $('fetchDrain').onclick=async()=>{
         drainSource = await fetchOSM('drainage');
 
 
-        selectedDrains = clipToSelectedArea(
-            drainSource
+        selectedDrains = await clipToSelectedArea(
+            drainSource,
+            progress=>status('drainStatus','Clipping drainage: '+format(progress.processed)+' / '+format(progress.total)+' ways processed.')
         );
 
 
@@ -4205,14 +4257,15 @@ $('loadRoads').onclick=async()=>{
         );
 
 
-        selectedRoads = clipToSelectedArea(
-            roadSource
+        selectedRoads = await clipToSelectedArea(
+            roadSource,
+            progress=>status('roadStatus','Clipping uploaded roads: '+format(progress.processed)+' / '+format(progress.total)+' ways processed.')
         );
 
 
         clearResults();
 
-        drawRoads();
+        await drawRoads();
 
 
     }catch(e){
