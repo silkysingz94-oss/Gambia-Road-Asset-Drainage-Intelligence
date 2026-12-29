@@ -705,8 +705,27 @@ th{
                 Administrative boundaries
             </h3>
 
-            <label>Upload administrative boundary GeoJSON</label>
+            <div class="small">
+                <b>Primary source:</b> The application loads the EA and administrative
+                attributes directly from the public GitHub repository.
+                <a href="https://github.com/silkysingz94-oss/Gambia-Road-Asset-Drainage-Intelligence/blob/main/Census_EAs_Geo.json"
+                   target="_blank" rel="noopener">View Census_EAs_Geo.json</a>.
+                No manual upload is required.
+            </div>
 
+            <div id="githubStatus" class="status">
+                Connecting to GitHub and loading the Gambia EA dataset...
+            </div>
+
+            <button
+                id="reloadGitHubData"
+                class="green"
+                style="width:100%;margin-top:8px"
+            >
+                LOAD / RELOAD DATA FROM GITHUB
+            </button>
+
+            <label>Optional local administrative GeoJSON fallback</label>
             <input
                 type="file"
                 id="adminFile"
@@ -714,9 +733,9 @@ th{
             >
 
             <div class="small">
-                Upload administrative polygon boundaries containing Region/LGA,
-                District and Ward fields. A ward-level boundary layer with
-                all three attributes is preferred.
+                The GitHub EA file supplies lganame, distname and wardname
+                for the administrative selectors. A separate administrative
+                boundary file can still be uploaded when available.
             </div>
 
             <label>Region / LGA field</label>
@@ -822,7 +841,14 @@ th{
                 EA population data
             </h3>
 
-            <label>Upload EA population GeoJSON</label>
+            <div class="small">
+                <b>Default source:</b> Census_EAs_Geo.json from GitHub.
+                The application automatically uses enum_pop for population
+                and EA_code for EA identification. A local GeoJSON can be
+                uploaded below to override the online dataset.
+            </div>
+
+            <label>Optional local EA population GeoJSON override</label>
 
             <input
                 type="file"
@@ -831,10 +857,8 @@ th{
             >
 
             <div class="small">
-                Population is calculated from the uploaded EA polygons.
-                The polygons are intersected with the active administrative
-                boundary. Population is automatically updated when the
-                selected Region, District or Ward changes.
+                Population is automatically recalculated when the selected
+                Region, District or Ward changes.
             </div>
 
             <label>Population attribute</label>
@@ -1542,7 +1566,7 @@ const bases = {
     ),
 
     carto:L.tileLayer(
-        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_5hhb_1_8dda287f1ba21da300e7b42c',
+        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
         {
             subdomains:'abcd',
             attribution:'&copy; OpenStreetMap contributors &copy; CARTO',
@@ -5864,6 +5888,173 @@ console.log(
 console.log(
     'Workflow: Administration -> Selection -> Population -> Roads -> Drainage -> Analysis.'
 );
+
+
+/* ============================================================
+   AUTOMATIC GITHUB DATA SOURCE
+   Repository: silkysingz94-oss/Gambia-Road-Asset-Drainage-Intelligence
+   File: Census_EAs_Geo.json
+   Fields: lganame, distname, wardname, EA_code, enum_pop
+============================================================ */
+
+const GITHUB_EA_URLS = [
+    'https://raw.githubusercontent.com/silkysingz94-oss/Gambia-Road-Asset-Drainage-Intelligence/main/Census_EAs_Geo.json',
+    'https://cdn.jsdelivr.net/gh/silkysingz94-oss/Gambia-Road-Asset-Drainage-Intelligence@main/Census_EAs_Geo.json'
+];
+
+async function loadGitHubRepositoryData(){
+
+    const button = $('reloadGitHubData');
+    if(button) button.disabled = true;
+
+    status('githubStatus','Downloading Census_EAs_Geo.json from GitHub...');
+    status('adminStatus','Loading administrative attributes from GitHub...');
+    status('eaStatus','Loading EA population from GitHub...');
+
+    let lastError = null;
+    let loadedData = null;
+    let loadedURL = '';
+
+    for(const url of GITHUB_EA_URLS){
+        try{
+            const response = await fetch(url,{
+                method:'GET',
+                mode:'cors',
+                cache:'no-store'
+            });
+
+            if(!response.ok){
+                throw new Error('HTTP '+response.status+' from '+url);
+            }
+
+            const json = await response.json();
+
+            if(json.type !== 'FeatureCollection' || !Array.isArray(json.features)){
+                throw new Error('GitHub file is not a valid GeoJSON FeatureCollection.');
+            }
+
+            loadedData = asFC(json);
+            loadedURL = url;
+            break;
+
+        }catch(error){
+            lastError = error;
+        }
+    }
+
+    if(!loadedData){
+        const message =
+            'GitHub loading failed: '+
+            (lastError?.message||'Unknown network error')+
+            '. Use the local GeoJSON upload controls as a fallback.';
+
+        status('githubStatus',message);
+        status('adminStatus',message);
+        status('eaStatus','Online population dataset was not loaded.');
+
+        if(button) button.disabled = false;
+        throw new Error(message);
+    }
+
+    const polygons = loadedData.features.filter(f=>
+        f.geometry &&
+        ['Polygon','MultiPolygon'].includes(f.geometry.type)
+    );
+
+    if(!polygons.length){
+        throw new Error('The GitHub GeoJSON contains no polygon features.');
+    }
+
+    const dataset = turf.featureCollection(polygons);
+    const names = fieldNames(dataset);
+
+    const requiredFields = [
+        'lganame','distname','wardname','enum_pop','EA_code'
+    ];
+
+    const missing = requiredFields.filter(name=>!names.includes(name));
+
+    if(missing.length){
+        throw new Error('GitHub GeoJSON is missing required fields: '+missing.join(', '));
+    }
+
+    // One authoritative GitHub file supplies both the administrative
+    // hierarchy and EA population information.
+    adminData = dataset;
+    eaSource = dataset;
+
+    adminFields = {
+        region:'lganame',
+        district:'distname',
+        ward:'wardname'
+    };
+
+    populationField = 'enum_pop';
+    eaCodeField = 'EA_code';
+
+    populateField('adminRegionField',names,'lganame');
+    populateField('adminDistrictField',names,'distname');
+    populateField('adminWardField',names,'wardname');
+    populateField('popField',names,'enum_pop');
+    populateField('eaCodeField',names,'EA_code');
+
+    // Activate the existing Region -> District -> Ward selectors.
+    $('loadAdmin').click();
+
+    const totalPopulation = dataset.features.reduce(
+        (sum,f)=>sum+num(f.properties?.enum_pop),
+        0
+    );
+
+    const regionCount = uniqueValues(
+        dataset.features,
+        'lganame'
+    ).length;
+
+    status(
+        'githubStatus',
+        'Connected to GitHub. '+
+        format(dataset.features.length)+' EA polygons | '+
+        format(regionCount)+' LGA selector values | '+
+        format(totalPopulation)+' total enum_pop. Source: '+loadedURL
+    );
+
+    status(
+        'adminStatus',
+        'Administrative selectors use GitHub fields: lganame, distname and wardname.'
+    );
+
+    status(
+        'eaStatus',
+        'Population is connected to GitHub. Population field: enum_pop. EA identifier: EA_code. Select an area to display its population.'
+    );
+
+    if(button) button.disabled = false;
+    $('loadEA').disabled = !selectedAOI;
+
+    console.log('GitHub EA dataset loaded:',{
+        featureCount:dataset.features.length,
+        regionCount,
+        populationField:'enum_pop',
+        totalPopulation,
+        source:loadedURL
+    });
+
+    return dataset;
+}
+
+$('reloadGitHubData').onclick = async()=>{
+    try{
+        await loadGitHubRepositoryData();
+    }catch(error){
+        console.error(error);
+    }
+};
+
+// Automatically load the repository dataset when the application opens.
+loadGitHubRepositoryData().catch(error=>{
+    console.error('Automatic GitHub data loading failed:',error);
+});
 
 </script>
 
