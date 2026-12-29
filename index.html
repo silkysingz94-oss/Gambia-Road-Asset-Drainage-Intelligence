@@ -1,0 +1,5871 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>SILKYSINGZ | Gambia Road Asset & Drainage Intelligence</title>
+
+<!-- LEAFLET -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- TURF GIS -->
+<script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js"></script>
+
+<!-- CHARTS -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+
+<style>
+
+/* =========================================================
+   GLOBAL DESIGN
+========================================================= */
+
+:root{
+    --red:#CE1126;
+    --blue:#0C1C8C;
+    --green:#3A7728;
+    --bg:#edf1f5;
+    --ink:#17243a;
+    --muted:#68778b;
+    --line:#dce3eb;
+    --white:#ffffff;
+}
+
+*{
+    box-sizing:border-box;
+}
+
+html,body{
+    margin:0;
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    font-family:Arial,Helvetica,sans-serif;
+    font-size:13px;
+    background:var(--bg);
+    color:var(--ink);
+}
+
+body{
+    display:flex;
+    flex-direction:column;
+}
+
+/* =========================================================
+   HEADER
+========================================================= */
+
+header{
+    flex:0 0 auto;
+    min-height:68px;
+    background:#101c32;
+    color:white;
+    padding:12px 20px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    border-bottom:4px solid var(--red);
+    gap:15px;
+    flex-wrap:wrap;
+    z-index:2000;
+}
+
+.brand{
+    font-size:19px;
+    font-weight:800;
+    letter-spacing:1px;
+}
+
+.brand span{
+    color:#6bc58b;
+}
+
+.subtitle{
+    font-size:11px;
+    color:#c5d0df;
+    margin-top:5px;
+}
+
+.header-right{
+    text-align:right;
+    font-size:11px;
+    color:#d4deea;
+}
+
+.flag{
+    display:flex;
+    width:76px;
+    height:15px;
+    flex-direction:column;
+    margin-left:auto;
+    margin-top:5px;
+}
+
+.flag i{
+    height:3px;
+}
+
+.flag i:nth-child(1){background:#CE1126}
+.flag i:nth-child(2){background:white}
+.flag i:nth-child(3){background:#0C1C8C}
+.flag i:nth-child(4){background:white}
+.flag i:nth-child(5){background:#3A7728}
+
+/* =========================================================
+   THREE-PANEL LAYOUT
+========================================================= */
+
+.layout{
+    flex:1 1 auto;
+    display:grid;
+    grid-template-columns:310px minmax(350px,1fr) 320px;
+    gap:10px;
+    padding:10px;
+    min-height:0;
+    height:0;
+    overflow:hidden;
+}
+
+.panel{
+    background:white;
+    border:1px solid var(--line);
+    border-radius:7px;
+    overflow:hidden;
+    min-height:0;
+    display:flex;
+    flex-direction:column;
+}
+
+.panel-head{
+    flex:0 0 auto;
+    padding:12px 14px;
+    border-bottom:1px solid var(--line);
+    font-weight:800;
+    font-size:12px;
+    background:#f8fafc;
+    z-index:5;
+}
+
+.panel-body{
+    flex:1 1 auto;
+    padding:12px;
+    overflow-y:auto;
+    overflow-x:hidden;
+    min-height:0;
+}
+
+/* =========================================================
+   MAP CONTAINER
+========================================================= */
+
+.map-panel{
+    position:relative;
+    display:flex;
+    flex-direction:column;
+    min-width:0;
+    min-height:0;
+    height:100%;
+    overflow:hidden;
+}
+
+#map{
+    flex:1 1 auto;
+    width:100%;
+    height:0;
+    min-height:400px;
+    position:relative;
+    z-index:1;
+    background:#e5edf2;
+    outline:none;
+}
+
+.leaflet-container{
+    background:#e5edf2;
+    font-family:Arial,sans-serif;
+}
+
+.leaflet-tile{
+    visibility:visible;
+}
+
+.leaflet-control-attribution{
+    font-size:9px!important;
+}
+
+.leaflet-popup-content-wrapper{
+    border-radius:6px;
+}
+
+/* =========================================================
+   MAP TOOLBAR
+========================================================= */
+
+.map-toolbar{
+    position:absolute;
+    z-index:1000;
+    top:48px;
+    left:55px;
+    display:flex;
+    gap:5px;
+    flex-wrap:wrap;
+    max-width:85%;
+}
+
+.map-toolbar button{
+    background:#ffffff;
+    color:#17243a;
+    border:1px solid #cbd5e1;
+    box-shadow:0 1px 4px #0002;
+    padding:8px 10px;
+    font-size:10px;
+}
+
+.map-toolbar button.active{
+    background:var(--blue);
+    color:white;
+}
+
+/* =========================================================
+   MAP STATUS
+========================================================= */
+
+.map-status{
+    position:absolute;
+    z-index:1000;
+    top:48px;
+    right:12px;
+    background:white;
+    border:1px solid #dce3eb;
+    border-radius:5px;
+    padding:7px 9px;
+    font-size:9px;
+    box-shadow:0 1px 4px #0002;
+    max-width:180px;
+    line-height:1.5;
+    pointer-events:none;
+}
+
+/* =========================================================
+   MAP AREA LABEL
+========================================================= */
+
+.map-area-label{
+    background:rgba(255,255,255,.97);
+    border:1px solid #0C1C8C;
+    border-radius:5px;
+    padding:8px 11px;
+    box-shadow:0 2px 8px #0003;
+    font-family:Arial,sans-serif;
+    color:#17243a;
+    font-size:10px;
+    line-height:1.5;
+    white-space:nowrap;
+}
+
+.map-area-label strong{
+    color:#0C1C8C;
+    font-size:12px;
+}
+
+/* =========================================================
+   FORM CONTROLS
+========================================================= */
+
+.section{
+    margin-bottom:14px;
+    padding-bottom:12px;
+    border-bottom:1px solid var(--line);
+}
+
+.section h3{
+    font-size:11px;
+    color:var(--blue);
+    margin:0 0 10px;
+    text-transform:uppercase;
+    letter-spacing:.5px;
+}
+
+label{
+    display:block;
+    font-size:11px;
+    font-weight:700;
+    margin:9px 0 5px;
+}
+
+input,select{
+    width:100%;
+    padding:8px;
+    border:1px solid #cbd5e1;
+    border-radius:4px;
+    background:white;
+    font-size:12px;
+    color:var(--ink);
+    outline:none;
+}
+
+input:focus,select:focus{
+    border-color:var(--blue);
+}
+
+input[type=file]{
+    font-size:10px;
+    padding:6px;
+}
+
+input[type=range]{
+    padding:0;
+    accent-color:var(--blue);
+}
+
+button{
+    border:0;
+    border-radius:4px;
+    padding:9px 11px;
+    background:var(--blue);
+    color:white;
+    font-weight:700;
+    font-size:10px;
+    cursor:pointer;
+}
+
+button:hover{
+    opacity:.88;
+}
+
+button.secondary{
+    background:#e8edf5;
+    color:#24354b;
+}
+
+button.green{
+    background:var(--green);
+}
+
+button.red{
+    background:var(--red);
+}
+
+button:disabled{
+    opacity:.4;
+    cursor:not-allowed;
+}
+
+.btn-row{
+    display:flex;
+    gap:6px;
+    flex-wrap:wrap;
+    margin-top:9px;
+}
+
+.btn-row button{
+    flex:1;
+}
+
+.small{
+    font-size:10px;
+    color:var(--muted);
+    line-height:1.5;
+}
+
+.status{
+    background:#f0f5fa;
+    border-radius:4px;
+    padding:9px;
+    font-size:10px;
+    line-height:1.6;
+    margin-top:9px;
+    overflow-wrap:anywhere;
+}
+
+.active-box{
+    background:#eef7f0;
+    border:1px solid #cce5d2;
+    padding:10px;
+    border-radius:5px;
+    font-size:10px;
+    line-height:1.7;
+    color:#275f37;
+    margin-bottom:12px;
+}
+
+.warning-box{
+    background:#fff7e8;
+    border:1px solid #f0d9a7;
+    padding:9px;
+    border-radius:5px;
+    font-size:10px;
+    line-height:1.6;
+    margin:9px 0;
+}
+
+.step-number{
+    display:inline-flex;
+    width:19px;
+    height:19px;
+    background:var(--blue);
+    color:white;
+    border-radius:50%;
+    align-items:center;
+    justify-content:center;
+    margin-right:5px;
+    font-size:10px;
+}
+
+/* =========================================================
+   POPULATION PRESENTATION
+========================================================= */
+
+.population-box{
+    background:#eef3ff;
+    border:1px solid #cbd7f4;
+    border-radius:6px;
+    padding:12px;
+    margin-bottom:12px;
+}
+
+.population-box .pop-number{
+    font-size:25px;
+    font-weight:800;
+    color:var(--blue);
+    letter-spacing:-.5px;
+    margin:5px 0;
+}
+
+.population-box .pop-label{
+    font-size:10px;
+    font-weight:700;
+    color:#475a80;
+}
+
+.population-box .pop-detail{
+    font-size:10px;
+    color:#64748b;
+    line-height:1.6;
+}
+
+/* =========================================================
+   ANALYTICS
+========================================================= */
+
+.kpis{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:8px;
+    margin-bottom:13px;
+}
+
+.kpi{
+    border:1px solid var(--line);
+    padding:10px;
+    border-radius:5px;
+    background:#fbfcfe;
+    min-width:0;
+}
+
+.kpi .value{
+    font-size:19px;
+    font-weight:800;
+    color:var(--blue);
+    margin-top:5px;
+    overflow-wrap:anywhere;
+}
+
+.kpi .name{
+    font-size:9px;
+    color:var(--muted);
+    font-weight:700;
+}
+
+.kpi small{
+    font-size:9px;
+    color:var(--muted);
+}
+
+.chart-box{
+    height:185px;
+    margin:8px 0 18px;
+    position:relative;
+}
+
+.chart-box canvas{
+    max-height:185px;
+}
+
+table{
+    border-collapse:collapse;
+    width:100%;
+    font-size:10px;
+}
+
+th,td{
+    padding:7px 5px;
+    border-bottom:1px solid var(--line);
+    text-align:left;
+}
+
+th{
+    background:#f3f6fa;
+    position:sticky;
+    top:0;
+    z-index:2;
+}
+
+.priority-high{color:#c51e32;font-weight:bold}
+.priority-medium{color:#b27608;font-weight:bold}
+.priority-low{color:#27814b;font-weight:bold}
+
+/* =========================================================
+   MAP LEGEND
+========================================================= */
+
+.legend{
+    position:absolute;
+    bottom:22px;
+    left:12px;
+    z-index:500;
+    background:white;
+    padding:9px;
+    border-radius:5px;
+    box-shadow:0 1px 6px #0002;
+    font-size:10px;
+    line-height:1.8;
+}
+
+.dot{
+    display:inline-block;
+    width:9px;
+    height:9px;
+    border-radius:50%;
+    margin-right:5px;
+}
+
+/* =========================================================
+   PROGRESS
+========================================================= */
+
+.progress{
+    height:6px;
+    background:#e6eaf0;
+    border-radius:10px;
+    overflow:hidden;
+    margin-top:7px;
+}
+
+.progress div{
+    height:100%;
+    width:0;
+    background:var(--green);
+    transition:width .2s;
+}
+
+/* =========================================================
+   FOOTER
+========================================================= */
+
+.footer{
+    flex:0 0 auto;
+    font-size:9px;
+    color:var(--muted);
+    padding:9px 12px;
+    border-top:1px solid var(--line);
+    line-height:1.5;
+    background:white;
+}
+
+/* =========================================================
+   RESPONSIVE
+========================================================= */
+
+@media(max-width:1050px){
+
+    html,body{
+        overflow:auto;
+        height:auto;
+        min-height:100%;
+    }
+
+    .layout{
+        display:grid;
+        grid-template-columns:270px 1fr;
+        height:auto;
+        min-height:1000px;
+        overflow:visible;
+    }
+
+    .panel{
+        min-height:500px;
+    }
+
+    .map-panel{
+        height:650px;
+        min-height:600px;
+    }
+
+    .right-panel{
+        grid-column:1/-1;
+        min-height:600px;
+    }
+
+    #map{
+        min-height:500px;
+    }
+
+}
+
+@media(max-width:650px){
+
+    .layout{
+        display:flex;
+        flex-direction:column;
+        overflow:visible;
+    }
+
+    .panel{
+        min-height:400px;
+    }
+
+    .map-panel{
+        height:550px;
+        min-height:550px;
+    }
+
+    .right-panel{
+        min-height:700px;
+    }
+
+    .header-right{
+        text-align:left;
+    }
+
+    .map-toolbar{
+        max-width:80%;
+    }
+
+}
+
+</style>
+</head>
+
+<body>
+
+<!-- =====================================================
+     HEADER
+====================================================== -->
+
+<header>
+
+    <div>
+        <div class="brand">
+            SILKYSINGZ <span>GEOAI</span>
+        </div>
+
+        <div class="subtitle">
+            THE GAMBIA | ROAD ASSET, POPULATION & DRAINAGE PRIORITY INTELLIGENCE
+        </div>
+    </div>
+
+    <div class="header-right">
+        NRA – WACA PIU | MECCNAR<br>
+        GIS-Based Road Maintenance Decision Support
+
+        <div class="flag">
+            <i></i><i></i><i></i><i></i><i></i>
+        </div>
+    </div>
+
+</header>
+
+
+<div class="layout">
+
+
+<!-- =====================================================
+     PANEL 1 | ADMINISTRATION AND DATA CONTROLS
+====================================================== -->
+
+<section class="panel">
+
+    <div class="panel-head">
+        01 | ADMINISTRATION & DATA CONTROLS
+    </div>
+
+    <div class="panel-body">
+
+
+        <!-- ADMINISTRATIVE BOUNDARIES -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">1</span>
+                Administrative boundaries
+            </h3>
+
+            <label>Upload administrative boundary GeoJSON</label>
+
+            <input
+                type="file"
+                id="adminFile"
+                accept=".geojson,.json"
+            >
+
+            <div class="small">
+                Upload administrative polygon boundaries containing Region/LGA,
+                District and Ward fields. A ward-level boundary layer with
+                all three attributes is preferred.
+            </div>
+
+            <label>Region / LGA field</label>
+
+            <select id="adminRegionField">
+                <option value="">Detect after upload</option>
+            </select>
+
+            <label>District field</label>
+
+            <select id="adminDistrictField">
+                <option value="">Detect after upload</option>
+            </select>
+
+            <label>Ward field</label>
+
+            <select id="adminWardField">
+                <option value="">Detect after upload</option>
+            </select>
+
+            <button
+                id="loadAdmin"
+                class="secondary"
+                style="width:100%;margin-top:9px"
+            >
+                LOAD ADMINISTRATIVE BOUNDARIES
+            </button>
+
+            <div id="adminStatus" class="status">
+                Administrative boundaries not loaded.
+            </div>
+
+        </div>
+
+
+        <!-- ADMIN SELECTION -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">2</span>
+                Administrative selection
+            </h3>
+
+            <label>
+                Region / LGA <span style="color:#CE1126">*</span>
+            </label>
+
+            <select id="region" disabled>
+                <option value="">Load boundaries first</option>
+            </select>
+
+            <label>District</label>
+
+            <select id="district" disabled>
+                <option value="">All districts</option>
+            </select>
+
+            <label>Ward</label>
+
+            <select id="ward" disabled>
+                <option value="">All wards</option>
+            </select>
+
+            <div class="warning-box">
+                Select a Region/LGA before fetching roads or drainage.
+                District and Ward selections further restrict the study area.
+            </div>
+
+            <div id="areaStatus" class="active-box">
+                No study area selected.
+            </div>
+
+            <div class="btn-row">
+
+                <button
+                    id="zoomSelected"
+                    class="secondary"
+                    disabled
+                >
+                    ZOOM TO AREA
+                </button>
+
+                <button
+                    id="resetArea"
+                    class="secondary"
+                    disabled
+                >
+                    RESET AREA
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <!-- POPULATION DATA -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">3</span>
+                EA population data
+            </h3>
+
+            <label>Upload EA population GeoJSON</label>
+
+            <input
+                type="file"
+                id="eaFile"
+                accept=".geojson,.json"
+            >
+
+            <div class="small">
+                Population is calculated from the uploaded EA polygons.
+                The polygons are intersected with the active administrative
+                boundary. Population is automatically updated when the
+                selected Region, District or Ward changes.
+            </div>
+
+            <label>Population attribute</label>
+
+            <select id="popField">
+                <option value="">Detect after upload</option>
+            </select>
+
+            <label>EA identifier attribute</label>
+
+            <select id="eaCodeField">
+                <option value="">Optional</option>
+            </select>
+
+            <button
+                id="loadEA"
+                class="secondary"
+                style="width:100%;margin-top:9px"
+                disabled
+            >
+                LOAD / UPDATE SELECTED POPULATION
+            </button>
+
+            <div id="eaStatus" class="status">
+                Population data not loaded.
+            </div>
+
+        </div>
+
+
+        <!-- ROADS -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">4</span>
+                Selected-area roads
+            </h3>
+
+            <div class="small">
+                Road retrieval is restricted to the selected administrative
+                extent. Retrieved features are clipped to the exact boundary.
+            </div>
+
+            <button
+                id="fetchRoads"
+                class="green"
+                style="width:100%;margin-top:9px"
+                disabled
+            >
+                FETCH SELECTED AREA ROADS
+            </button>
+
+            <label>Or upload road GeoJSON</label>
+
+            <input
+                type="file"
+                id="roadFile"
+                accept=".geojson,.json"
+            >
+
+            <button
+                id="loadRoads"
+                class="secondary"
+                style="width:100%;margin-top:7px"
+                disabled
+            >
+                LOAD AND CLIP UPLOADED ROADS
+            </button>
+
+            <div id="roadStatus" class="status">
+                Waiting for administrative selection.
+            </div>
+
+        </div>
+
+
+        <!-- DRAINAGE -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">5</span>
+                Selected-area drainage
+            </h3>
+
+            <button
+                id="fetchDrain"
+                class="green"
+                style="width:100%"
+                disabled
+            >
+                FETCH SELECTED AREA DRAINAGE
+            </button>
+
+            <label>Or upload drainage GeoJSON</label>
+
+            <input
+                type="file"
+                id="drainFile"
+                accept=".geojson,.json"
+            >
+
+            <button
+                id="loadDrain"
+                class="secondary"
+                style="width:100%;margin-top:7px"
+                disabled
+            >
+                LOAD AND CLIP DRAINAGE
+            </button>
+
+            <div id="drainStatus" class="status">
+                Waiting for administrative selection.
+            </div>
+
+        </div>
+
+
+        <!-- ANALYSIS -->
+
+        <div class="section">
+
+            <h3>
+                <span class="step-number">6</span>
+                Priority analysis
+            </h3>
+
+            <label>Road proximity buffer</label>
+
+            <select id="buffer">
+                <option value="100">100 metres</option>
+                <option value="250" selected>250 metres</option>
+                <option value="500">500 metres</option>
+                <option value="1000">1 kilometre</option>
+            </select>
+
+            <label>
+                Population weight:
+                <span id="wPopText">50%</span>
+            </label>
+
+            <input
+                id="wPop"
+                type="range"
+                min="0"
+                max="100"
+                value="50"
+            >
+
+            <label>
+                Road importance weight:
+                <span id="wRoadText">30%</span>
+            </label>
+
+            <input
+                id="wRoad"
+                type="range"
+                min="0"
+                max="100"
+                value="30"
+            >
+
+            <label>
+                Drainage proximity weight:
+                <span id="wDrainText">20%</span>
+            </label>
+
+            <input
+                id="wDrain"
+                type="range"
+                min="0"
+                max="100"
+                value="20"
+            >
+
+            <label>Minimum road population exposure</label>
+
+            <input
+                type="number"
+                id="minPop"
+                min="0"
+                value="0"
+            >
+
+            <button
+                id="analyse"
+                class="red"
+                style="width:100%;margin-top:11px"
+                disabled
+            >
+                RUN SELECTED AREA ANALYSIS
+            </button>
+
+            <div class="progress">
+                <div id="progressBar"></div>
+            </div>
+
+            <div
+                id="analysisStatus"
+                class="small"
+                style="margin-top:7px"
+            >
+                Select an administrative area first.
+            </div>
+
+        </div>
+
+
+        <!-- EXPORTS -->
+
+        <div class="section">
+
+            <h3>7. GIS exports</h3>
+
+            <div class="btn-row">
+
+                <button
+                    id="exportCSV"
+                    class="secondary"
+                    disabled
+                >
+                    EXPORT CSV
+                </button>
+
+                <button
+                    id="exportGeo"
+                    class="secondary"
+                    disabled
+                >
+                    EXPORT ROAD GEOJSON
+                </button>
+
+            </div>
+
+            <button
+                id="exportEA"
+                class="secondary"
+                style="width:100%;margin-top:7px"
+                disabled
+            >
+                EXPORT SELECTED EA POPULATION
+            </button>
+
+        </div>
+
+    </div>
+
+    <div class="footer">
+        SILKYSINGZ | Selected-area spatial decision support
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     PANEL 2 | SPATIAL MAP
+====================================================== -->
+
+<section class="panel map-panel">
+
+    <div class="panel-head">
+        02 | SELECTED AREA & POPULATION MAP
+    </div>
+
+    <div class="map-toolbar">
+
+        <button class="active" id="baseOSM">
+            OSM
+        </button>
+
+        <button id="baseSat">
+            SATELLITE
+        </button>
+
+        <button id="baseCarto">
+            CARTO LIGHT
+        </button>
+
+        <button id="baseTerrain">
+            TERRAIN
+        </button>
+
+        <button id="zoomGambia">
+            GAMBIA
+        </button>
+
+    </div>
+
+    <div id="map"></div>
+
+    <div id="mapStatus" class="map-status">
+        Initializing OpenStreetMap...
+    </div>
+
+    <div class="legend">
+
+        <b>SPATIAL LEGEND</b><br>
+
+        <span class="dot" style="background:#8b5cf6"></span>
+        Selected administration<br>
+
+        <span class="dot" style="background:#b6a3f5"></span>
+        Selected EA polygons<br>
+
+        <span class="dot" style="background:#8c6c45"></span>
+        Road network<br>
+
+        <span class="dot" style="background:#2868d7"></span>
+        Drainage / waterways<br>
+
+        <span class="dot" style="background:#d71920"></span>
+        High priority<br>
+
+        <span class="dot" style="background:#f5a623"></span>
+        Medium priority<br>
+
+        <span class="dot" style="background:#27945b"></span>
+        Low priority
+
+    </div>
+
+</section>
+
+
+<!-- =====================================================
+     PANEL 3 | POPULATION AND ANALYTICS
+====================================================== -->
+
+<section class="panel right-panel">
+
+    <div class="panel-head">
+        03 | POPULATION & DECISION ANALYTICS
+    </div>
+
+    <div class="panel-body">
+
+        <div class="active-box">
+
+            <b>ACTIVE ADMINISTRATIVE AREA</b><br>
+
+            <span id="activeArea">
+                No area selected
+            </span>
+
+        </div>
+
+
+        <!-- MAIN POPULATION -->
+
+        <div class="population-box">
+
+            <div class="pop-label">
+                POPULATION OF SELECTED AREA
+            </div>
+
+            <div
+                class="pop-number"
+                id="mainPopulation"
+            >
+                Not loaded
+            </div>
+
+            <div
+                class="pop-detail"
+                id="populationDetail"
+            >
+                Upload an EA population GeoJSON to calculate
+                the selected-area population.
+            </div>
+
+        </div>
+
+
+        <!-- KPIS -->
+
+        <div class="kpis">
+
+            <div class="kpi">
+
+                <div class="name">
+                    SELECTED AREA POPULATION
+                </div>
+
+                <div class="value" id="kPop">0</div>
+
+                <small>EA-based population total</small>
+
+            </div>
+
+            <div class="kpi">
+
+                <div class="name">
+                    ENUMERATION AREAS
+                </div>
+
+                <div class="value" id="kEA">0</div>
+
+                <small>Selected EA polygons</small>
+
+            </div>
+
+            <div class="kpi">
+
+                <div class="name">
+                    ROAD SEGMENTS
+                </div>
+
+                <div class="value" id="kRoad">0</div>
+
+                <small>Inside selected boundary</small>
+
+            </div>
+
+            <div class="kpi">
+
+                <div class="name">
+                    ROAD LENGTH
+                </div>
+
+                <div class="value" id="kLength">0 km</div>
+
+                <small>Selected area only</small>
+
+            </div>
+
+            <div class="kpi">
+
+                <div class="name">
+                    HIGH PRIORITY ROADS
+                </div>
+
+                <div class="value" id="kHigh">0</div>
+
+                <small>Priority index ≥ 70</small>
+
+            </div>
+
+            <div class="kpi">
+
+                <div class="name">
+                    ROAD POPULATION EXPOSURE
+                </div>
+
+                <div class="value" id="kExposure">0</div>
+
+                <small>Summed road-level estimates</small>
+
+            </div>
+
+        </div>
+
+
+        <!-- CHARTS -->
+
+        <div class="section">
+
+            <h3>Road priority classification</h3>
+
+            <div class="chart-box">
+                <canvas id="priorityChart"></canvas>
+            </div>
+
+        </div>
+
+        <div class="section">
+
+            <h3>Population exposure by priority</h3>
+
+            <div class="chart-box">
+                <canvas id="exposureChart"></canvas>
+            </div>
+
+        </div>
+
+
+        <!-- ROAD REGISTER -->
+
+        <div class="section">
+
+            <h3>Road maintenance priority register</h3>
+
+            <div style="max-height:300px;overflow:auto">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+                            <th>Road / ID</th>
+                            <th>Class</th>
+                            <th>Exposure</th>
+                            <th>Index</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody id="priorityTable">
+
+                        <tr>
+                            <td colspan="4">
+                                Run the selected-area analysis.
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </div>
+
+
+        <!-- METHODS -->
+
+        <div class="section">
+
+            <h3>Analytical methodology</h3>
+
+            <div class="small">
+
+                <b>Selected-area population:</b>
+                EA population allocated according to the proportion
+                of each EA polygon intersecting the selected administrative
+                boundary.
+
+                <br><br>
+
+                <b>EA population:</b>
+                Click an EA polygon to see its identifier, original
+                population and allocated population.
+
+                <br><br>
+
+                <b>Road population exposure:</b>
+                Population allocated within road proximity buffers.
+                Estimates for overlapping roads must not be summed
+                as unique residents.
+
+                <br><br>
+
+                <b>Road importance:</b>
+                Preliminary proxy based on OSM road hierarchy.
+
+                <br><br>
+
+                <b>Drainage proximity:</b>
+                Proximity to mapped waterways, not a measured
+                drainage capacity or flood hazard.
+
+                <br><br>
+
+                <b>Priority index:</b>
+                Weighted combination of normalized population
+                exposure, road importance and drainage proximity.
+
+                <br><br>
+
+                Final NRA investment prioritization should include
+                road condition assessments, traffic volumes,
+                culvert inventory, drainage capacity, flood history
+                and maintenance costs.
+
+            </div>
+
+        </div>
+
+    </div>
+
+    <div class="footer">
+
+        Produced by Ansu Singhateh<br>
+
+        GIS Analyst | GIS-artography Unit |
+        Gambia Bureau of Statistics<br>
+
+        SILKYSINGZ • Research and educational use
+
+    </div>
+
+</section>
+
+</div>
+
+
+<script>
+
+/* ============================================================
+   SILKYSINGZ
+   THE GAMBIA | ROAD ASSET AND DRAINAGE INTELLIGENCE
+
+   WORKFLOW:
+
+   1. LOAD ADMINISTRATIVE POLYGONS
+   2. SELECT REGION -> DISTRICT -> WARD
+   3. CALCULATE SELECTED POPULATION
+   4. FETCH SELECTED AREA ROADS
+   5. FETCH SELECTED AREA DRAINAGE
+   6. RUN PRIORITY ANALYSIS
+   7. EXPORT SELECTED-AREA DATA
+============================================================ */
+
+
+/* ============================================================
+   GLOBAL STATE
+============================================================ */
+
+const $ = id => document.getElementById(id);
+
+let adminData = null;
+let eaSource = null;
+let roadSource = null;
+let drainSource = null;
+
+let selectedAOI = null;
+let selectedAdminFeatures = [];
+
+let selectedEAs = [];
+let selectedPopulation = 0;
+
+let selectedRoads = null;
+let selectedDrains = null;
+
+let results = [];
+
+let adminLayer = null;
+let eaLayer = null;
+let roadLayer = null;
+let drainLayer = null;
+let resultLayer = null;
+let mapLabelLayer = null;
+
+let priorityChart = null;
+let exposureChart = null;
+
+let adminFields = {
+    region:'',
+    district:'',
+    ward:''
+};
+
+let populationField = '';
+let eaCodeField = '';
+
+let activeBase = 'osm';
+
+
+/* ============================================================
+   MAP INITIALIZATION
+============================================================ */
+
+const map = L.map('map',{
+
+    center:[13.45,-15.45],
+
+    zoom:8,
+
+    minZoom:6,
+
+    maxZoom:19,
+
+    zoomControl:true,
+
+    preferCanvas:true,
+
+    fadeAnimation:false,
+
+    zoomAnimation:true,
+
+    markerZoomAnimation:false
+
+});
+
+
+/* ============================================================
+   BASEMAP DEFINITIONS
+============================================================ */
+
+const bases = {
+
+    osm:L.tileLayer(
+        'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',
+        {
+            subdomains:'abc',
+            attribution:'&copy; OpenStreetMap contributors',
+            maxZoom:19,
+            maxNativeZoom:19,
+            keepBuffer:4,
+            updateWhenIdle:true,
+            updateWhenZooming:false
+        }
+    ),
+
+    satellite:L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+            attribution:'Tiles &copy; Esri',
+            maxZoom:19,
+            maxNativeZoom:19,
+            keepBuffer:4,
+            updateWhenIdle:true,
+            updateWhenZooming:false
+        }
+    ),
+
+    carto:L.tileLayer(
+        'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=cb1_5hhb_1_8dda287f1ba21da300e7b42c',
+        {
+            subdomains:'abcd',
+            attribution:'&copy; OpenStreetMap contributors &copy; CARTO',
+            maxZoom:20,
+            maxNativeZoom:20,
+            keepBuffer:4,
+            updateWhenIdle:true,
+            updateWhenZooming:false
+        }
+    ),
+
+    terrain:L.tileLayer(
+        'https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png',
+        {
+            subdomains:'abc',
+            attribution:'&copy; OpenTopoMap contributors',
+            maxZoom:17,
+            maxNativeZoom:17,
+            keepBuffer:4,
+            updateWhenIdle:true,
+            updateWhenZooming:false
+        }
+    )
+
+};
+
+
+/* ============================================================
+   MAP STATUS AND BASEMAP EVENTS
+============================================================ */
+
+function updateMapStatus(message){
+
+    const el = $('mapStatus');
+
+    if(el){
+        el.textContent = message;
+    }
+
+}
+
+
+function setActiveBaseButton(name){
+
+    const buttons = {
+        osm:'baseOSM',
+        satellite:'baseSat',
+        carto:'baseCarto',
+        terrain:'baseTerrain'
+    };
+
+    Object.values(buttons).forEach(id=>{
+        $(id).classList.remove('active');
+    });
+
+    if(buttons[name]){
+        $(buttons[name]).classList.add('active');
+    }
+
+}
+
+
+/* ============================================================
+   MONITOR TILE LOADING AND ERRORS
+============================================================ */
+
+Object.entries(bases).forEach(([name,layer])=>{
+
+    let tileErrors = 0;
+
+    layer.on('loading',()=>{
+
+        tileErrors = 0;
+
+        updateMapStatus(
+            'Loading '+name.toUpperCase()+' basemap...'
+        );
+
+    });
+
+    layer.on('load',()=>{
+
+        updateMapStatus(
+            name.toUpperCase()+' basemap active'
+        );
+
+    });
+
+    layer.on('tileerror',()=>{
+
+        tileErrors++;
+
+        if(tileErrors >= 3){
+
+            updateMapStatus(
+                name.toUpperCase()+
+                ' tiles unavailable. Try another basemap or check internet access.'
+            );
+
+        }
+
+    });
+
+});
+
+
+/* ============================================================
+   ACTIVATE DEFAULT OSM
+============================================================ */
+
+bases.osm.addTo(map);
+
+setActiveBaseButton('osm');
+
+
+/* ============================================================
+   SWITCH BASEMAPS
+============================================================ */
+
+function switchBase(name){
+
+    if(!bases[name])return;
+
+    Object.values(bases).forEach(layer=>{
+
+        if(map.hasLayer(layer)){
+            map.removeLayer(layer);
+        }
+
+    });
+
+    activeBase = name;
+
+    bases[name].addTo(map);
+
+    setActiveBaseButton(name);
+
+    refreshMapSize();
+
+    updateMapStatus(
+        name.toUpperCase()+' basemap selected'
+    );
+
+}
+
+
+/* ============================================================
+   BASEMAP BUTTON EVENTS
+============================================================ */
+
+$('baseOSM').onclick=()=>switchBase('osm');
+
+$('baseSat').onclick=()=>switchBase('satellite');
+
+$('baseCarto').onclick=()=>switchBase('carto');
+
+$('baseTerrain').onclick=()=>switchBase('terrain');
+
+
+$('zoomGambia').onclick=()=>{
+
+    map.setView([13.45,-15.45],8);
+
+    refreshMapSize();
+
+};
+
+
+/* ============================================================
+   ROBUST MAP RESIZING
+============================================================ */
+
+function refreshMapSize(){
+
+    requestAnimationFrame(()=>{
+
+        map.invalidateSize({
+            animate:false,
+            pan:false
+        });
+
+    });
+
+    setTimeout(()=>{
+
+        map.invalidateSize({
+            animate:false,
+            pan:false
+        });
+
+    },300);
+
+}
+
+
+window.addEventListener('resize',refreshMapSize);
+
+
+if('ResizeObserver' in window){
+
+    const mapObserver = new ResizeObserver(()=>{
+
+        refreshMapSize();
+
+    });
+
+    mapObserver.observe($('map'));
+
+    mapObserver.observe(
+        document.querySelector('.map-panel')
+    );
+
+}
+
+
+map.whenReady(()=>{
+
+    refreshMapSize();
+
+    updateMapStatus(
+        'OpenStreetMap initialized'
+    );
+
+});
+
+
+/* ============================================================
+   SCALE BAR
+============================================================ */
+
+L.control.scale({
+
+    position:'bottomright',
+
+    metric:true,
+
+    imperial:false
+
+}).addTo(map);
+
+
+/* ============================================================
+   GENERAL UTILITIES
+============================================================ */
+
+function format(n){
+
+    return Number(n||0).toLocaleString('en-US',{
+
+        maximumFractionDigits:0
+
+    });
+
+}
+
+
+function numberFormat(n){
+
+    return Number(n||0).toLocaleString('en-US',{
+
+        maximumFractionDigits:2
+
+    });
+
+}
+
+
+function safe(v){
+
+    return String(v??'').replace(/[&<>"']/g,c=>({
+
+        '&':'&amp;',
+        '<':'&lt;',
+        '>':'&gt;',
+        '"':'&quot;',
+        "'":'&#39;'
+
+    }[c]));
+
+}
+
+
+function num(v){
+
+    const n = Number(
+        String(v??'').replace(/,/g,'')
+    );
+
+    return Number.isFinite(n)?n:0;
+
+}
+
+
+function status(id,message){
+
+    $(id).textContent = message;
+
+}
+
+
+function removeLayer(layer){
+
+    if(layer && map.hasLayer(layer)){
+
+        map.removeLayer(layer);
+
+    }
+
+}
+
+
+function asFC(data){
+
+    if(data.type==='FeatureCollection'){
+
+        return data;
+
+    }
+
+    if(data.type==='Feature'){
+
+        return turf.featureCollection([data]);
+
+    }
+
+    throw new Error(
+        'GeoJSON must be a Feature or FeatureCollection.'
+    );
+
+}
+
+
+async function readJSON(file){
+
+    return JSON.parse(
+        await file.text()
+    );
+
+}
+
+
+function selectedFile(id){
+
+    return $(id).files[0];
+
+}
+
+
+function fieldNames(data){
+
+    const names = new Set();
+
+    data.features.forEach(f=>{
+
+        Object.keys(f.properties||{}).forEach(k=>{
+
+            names.add(k);
+
+        });
+
+    });
+
+    return [...names];
+
+}
+
+
+function findField(names,patterns){
+
+    return names.find(n=>
+        patterns.includes(n.toLowerCase())
+    ) ||
+
+    names.find(n=>
+        patterns.some(p=>n.toLowerCase().includes(p))
+    ) || '';
+
+}
+
+
+function populateField(id,names,selected){
+
+    const el = $(id);
+
+    el.innerHTML =
+        '<option value="">Select field</option>' +
+
+        names.map(n=>
+            `<option value="${safe(n)}">${safe(n)}</option>`
+        ).join('');
+
+    if(selected && names.includes(selected)){
+
+        el.value = selected;
+
+    }
+
+}
+
+
+function uniqueValues(features,field){
+
+    if(!field)return [];
+
+    return [...new Set(
+
+        features
+            .map(f=>f.properties?.[field])
+
+            .filter(v=>
+                v!==null &&
+                v!==undefined &&
+                String(v).trim()!==''
+            )
+
+    )].sort((a,b)=>
+
+        String(a).localeCompare(
+            String(b),
+            undefined,
+            {numeric:true}
+        )
+
+    );
+
+}
+
+
+function setOptions(id,values,placeholder){
+
+    $(id).innerHTML =
+
+        `<option value="">${placeholder}</option>` +
+
+        values.map(v=>
+            `<option value="${safe(v)}">${safe(v)}</option>`
+        ).join('');
+
+}
+
+
+function lineLength(f){
+
+    try{
+
+        return turf.length(
+            f,
+            {units:'kilometers'}
+        );
+
+    }catch(e){
+
+        return 0;
+
+    }
+
+}
+
+
+function featureName(f,i){
+
+    const p = f.properties||{};
+
+    return p.name||
+        p.NAME||
+        p.ref||
+        p.reference||
+        p.road_name||
+        p.id||
+        `Road ${i+1}`;
+
+}
+
+
+function sameValue(a,b){
+
+    return String(a??'').trim().toLowerCase() ===
+           String(b??'').trim().toLowerCase();
+
+}
+
+
+/* ============================================================
+   STEP 1 | ADMINISTRATIVE BOUNDARY UPLOAD
+============================================================ */
+
+$('adminFile').addEventListener('change',async()=>{
+
+    const file = selectedFile('adminFile');
+
+    if(!file)return;
+
+    try{
+
+        const data = asFC(
+            await readJSON(file)
+        );
+
+        adminData = turf.featureCollection(
+
+            data.features.filter(f=>
+
+                f.geometry &&
+
+                ['Polygon','MultiPolygon'].includes(
+                    f.geometry.type
+                )
+
+            )
+
+        );
+
+        if(!adminData.features.length){
+
+            throw new Error(
+                'No administrative polygon geometries found.'
+            );
+
+        }
+
+        const names = fieldNames(adminData);
+
+
+        populateField(
+
+            'adminRegionField',
+
+            names,
+
+            findField(names,[
+
+                'lganame',
+                'lga_name',
+                'region',
+                'regionname',
+                'region_name',
+                'regname',
+                'admin1'
+
+            ])
+
+        );
+
+
+        populateField(
+
+            'adminDistrictField',
+
+            names,
+
+            findField(names,[
+
+                'distname',
+                'district',
+                'district_name',
+                'admin2'
+
+            ])
+
+        );
+
+
+        populateField(
+
+            'adminWardField',
+
+            names,
+
+            findField(names,[
+
+                'wardname',
+                'ward',
+                'ward_name',
+                'admin3'
+
+            ])
+
+        );
+
+
+        status(
+
+            'adminStatus',
+
+            `${format(adminData.features.length)} administrative polygon features detected. Confirm the correct fields, then click LOAD ADMINISTRATIVE BOUNDARIES.`
+
+        );
+
+    }catch(e){
+
+        adminData = null;
+
+        alert(
+            'Administrative boundary upload failed: '+e.message
+        );
+
+    }
+
+});
+
+
+/* ============================================================
+   LOAD ADMINISTRATIVE DATA
+============================================================ */
+
+$('loadAdmin').onclick=()=>{
+
+    if(!adminData){
+
+        alert(
+            'Upload an administrative boundary GeoJSON first.'
+        );
+
+        return;
+
+    }
+
+
+    adminFields = {
+
+        region:$('adminRegionField').value,
+
+        district:$('adminDistrictField').value,
+
+        ward:$('adminWardField').value
+
+    };
+
+
+    if(!adminFields.region){
+
+        alert(
+            'Select the Region/LGA attribute.'
+        );
+
+        return;
+
+    }
+
+
+    const valid = adminData.features.some(f=>
+
+        f.properties?.[adminFields.region]!==undefined &&
+
+        f.properties?.[adminFields.region]!==null &&
+
+        String(
+            f.properties[adminFields.region]
+        ).trim()!==''
+
+    );
+
+
+    if(!valid){
+
+        alert(
+            'The selected Region/LGA field has no valid values.'
+        );
+
+        return;
+
+    }
+
+
+    clearAreaState();
+
+
+    const regions = uniqueValues(
+
+        adminData.features,
+
+        adminFields.region
+
+    );
+
+
+    setOptions(
+
+        'region',
+
+        regions,
+
+        'Select Region / LGA'
+
+    );
+
+
+    $('region').disabled = false;
+
+    $('district').disabled = true;
+
+    $('ward').disabled = true;
+
+
+    $('region').onchange = onRegionChange;
+
+    $('district').onchange = onDistrictChange;
+
+    $('ward').onchange = onWardChange;
+
+
+    status(
+
+        'adminStatus',
+
+        `${format(regions.length)} regions/LGAs and ${format(adminData.features.length)} administrative polygon features loaded. Select a Region/LGA.`
+
+    );
+
+
+    status(
+
+        'areaStatus',
+
+        'Administrative data is ready. Select a Region/LGA.'
+
+    );
+
+
+};
+
+
+/* ============================================================
+   STEP 2 | ADMINISTRATIVE HIERARCHY
+============================================================ */
+
+function getRegionFeatures(){
+
+    const value = $('region').value;
+
+    if(!value)return [];
+
+    return adminData.features.filter(f=>
+
+        sameValue(
+            f.properties?.[adminFields.region],
+            value
+        )
+
+    );
+
+}
+
+
+function onRegionChange(){
+
+    setOptions(
+        'district',
+        [],
+        'All districts'
+    );
+
+    setOptions(
+        'ward',
+        [],
+        'All wards'
+    );
+
+    $('district').disabled = true;
+
+    $('ward').disabled = true;
+
+
+    if(
+        adminFields.district &&
+        $('region').value
+    ){
+
+        const districts = uniqueValues(
+
+            getRegionFeatures(),
+
+            adminFields.district
+
+        );
+
+        if(districts.length){
+
+            setOptions(
+
+                'district',
+
+                districts,
+
+                'All districts in region'
+
+            );
+
+            $('district').disabled = false;
+
+        }
+
+    }
+
+    updateStudyArea();
+
+}
+
+
+function onDistrictChange(){
+
+    setOptions(
+        'ward',
+        [],
+        'All wards'
+    );
+
+    $('ward').disabled = true;
+
+
+    if(adminFields.ward){
+
+        const features = getRegionFeatures().filter(f=>
+
+            !$('district').value ||
+
+            sameValue(
+                f.properties?.[adminFields.district],
+                $('district').value
+            )
+
+        );
+
+
+        const wards = uniqueValues(
+
+            features,
+
+            adminFields.ward
+
+        );
+
+
+        if(wards.length){
+
+            setOptions(
+
+                'ward',
+
+                wards,
+
+                'All wards in selected district'
+
+            );
+
+            $('ward').disabled = false;
+
+        }
+
+    }
+
+    updateStudyArea();
+
+}
+
+
+function onWardChange(){
+
+    updateStudyArea();
+
+}
+
+
+function getSelectedAdminFeatures(){
+
+    if(!adminData || !$('region').value)return [];
+
+    const region = $('region').value;
+
+    const district = $('district').value;
+
+    const ward = $('ward').value;
+
+
+    return adminData.features.filter(f=>{
+
+        const p = f.properties||{};
+
+
+        if(
+            !sameValue(
+                p[adminFields.region],
+                region
+            )
+        ){
+
+            return false;
+
+        }
+
+
+        if(
+            district &&
+
+            !sameValue(
+                p[adminFields.district],
+                district
+            )
+        ){
+
+            return false;
+
+        }
+
+
+        if(
+            ward &&
+
+            !sameValue(
+                p[adminFields.ward],
+                ward
+            )
+        ){
+
+            return false;
+
+        }
+
+
+        return true;
+
+    });
+
+}
+
+
+/* ============================================================
+   BUILD SELECTED ADMINISTRATIVE GEOMETRY
+============================================================ */
+
+function createAOI(features){
+
+    if(!features.length){
+
+        throw new Error(
+            'No administrative polygons match the selected area.'
+        );
+
+    }
+
+
+    if(features.length===1){
+
+        return features[0];
+
+    }
+
+
+    try{
+
+        const dissolved = turf.union(
+
+            turf.featureCollection(features)
+
+        );
+
+        if(dissolved){
+
+            return dissolved;
+
+        }
+
+    }catch(e){
+
+        console.warn(
+            'Polygon dissolve fallback:',
+            e
+        );
+
+    }
+
+
+    const coordinates = [];
+
+
+    features.forEach(f=>{
+
+        if(f.geometry.type==='Polygon'){
+
+            coordinates.push(
+                f.geometry.coordinates
+            );
+
+        }else if(f.geometry.type==='MultiPolygon'){
+
+            f.geometry.coordinates.forEach(p=>{
+
+                coordinates.push(p);
+
+            });
+
+        }
+
+    });
+
+
+    if(!coordinates.length){
+
+        throw new Error(
+            'Selected boundary contains no polygon coordinates.'
+        );
+
+    }
+
+
+    return turf.multiPolygon(coordinates);
+
+}
+
+
+/* ============================================================
+   GENERAL CLEAR FUNCTIONS
+============================================================ */
+
+function clearResults(){
+
+    results = [];
+
+
+    removeLayer(resultLayer);
+
+    resultLayer = null;
+
+
+    $('kRoad').textContent = '0';
+
+    $('kLength').textContent = '0 km';
+
+    $('kHigh').textContent = '0';
+
+    $('kExposure').textContent = '0';
+
+
+    $('priorityTable').innerHTML =
+
+        '<tr><td colspan="4">Run selected-area analysis.</td></tr>';
+
+
+    $('exportCSV').disabled = true;
+
+    $('exportGeo').disabled = true;
+
+
+    $('progressBar').style.width = '0%';
+
+
+    if(priorityChart){
+
+        priorityChart.destroy();
+
+        priorityChart = null;
+
+    }
+
+
+    if(exposureChart){
+
+        exposureChart.destroy();
+
+        exposureChart = null;
+
+    }
+
+}
+
+
+function clearAreaState(){
+
+    selectedAOI = null;
+
+    selectedAdminFeatures = [];
+
+    selectedEAs = [];
+
+    selectedPopulation = 0;
+
+    selectedRoads = null;
+
+    selectedDrains = null;
+
+
+    roadSource = null;
+
+    drainSource = null;
+
+
+    removeLayer(adminLayer);
+
+    removeLayer(eaLayer);
+
+    removeLayer(roadLayer);
+
+    removeLayer(drainLayer);
+
+    removeLayer(resultLayer);
+
+    removeLayer(mapLabelLayer);
+
+
+    adminLayer = null;
+
+    eaLayer = null;
+
+    roadLayer = null;
+
+    drainLayer = null;
+
+    resultLayer = null;
+
+    mapLabelLayer = null;
+
+
+    clearResults();
+
+
+    $('kPop').textContent = '0';
+
+    $('kEA').textContent = '0';
+
+
+    $('mainPopulation').textContent = 'Not loaded';
+
+    $('populationDetail').textContent =
+
+        'Upload EA population GeoJSON to calculate population for the selected area.';
+
+
+    $('fetchRoads').disabled = true;
+
+    $('fetchDrain').disabled = true;
+
+    $('loadRoads').disabled = true;
+
+    $('loadDrain').disabled = true;
+
+    $('loadEA').disabled = !eaSource;
+
+
+    $('analyse').disabled = true;
+
+    $('zoomSelected').disabled = true;
+
+    $('resetArea').disabled = true;
+
+
+    status(
+        'roadStatus',
+        'Waiting for administrative selection.'
+    );
+
+    status(
+        'drainStatus',
+        'Waiting for administrative selection.'
+    );
+
+    status(
+        'analysisStatus',
+        'Select an administrative area first.'
+    );
+
+}
+
+
+/* ============================================================
+   STEP 2B | UPDATE STUDY AREA
+============================================================ */
+
+function selectionTitle(){
+
+    return [
+
+        $('region').value || '',
+
+        $('district').value || 'All districts',
+
+        $('ward').value || 'All wards'
+
+    ].join(' | ');
+
+}
+
+
+function updateStudyArea(){
+
+    clearAreaState();
+
+
+    const region = $('region').value;
+
+
+    if(!region){
+
+        $('activeArea').textContent = 'No area selected';
+
+        status(
+            'areaStatus',
+            'Select a Region/LGA first.'
+        );
+
+        return;
+
+    }
+
+
+    selectedAdminFeatures = getSelectedAdminFeatures();
+
+
+    try{
+
+        selectedAOI = createAOI(
+            selectedAdminFeatures
+        );
+
+
+        adminLayer = L.geoJSON(
+
+            turf.featureCollection(
+                selectedAdminFeatures
+            ),
+
+            {
+
+                style:{
+
+                    color:'#8b5cf6',
+
+                    weight:2.5,
+
+                    fillColor:'#b6a3f5',
+
+                    fillOpacity:.08
+
+                }
+
+            }
+
+        ).addTo(map);
+
+
+        map.fitBounds(
+
+            adminLayer.getBounds(),
+
+            {
+
+                padding:[25,25],
+
+                maxZoom:13
+
+            }
+
+        );
+
+
+        $('fetchRoads').disabled = false;
+
+        $('fetchDrain').disabled = false;
+
+        $('loadRoads').disabled = false;
+
+        $('loadDrain').disabled = false;
+
+
+        $('zoomSelected').disabled = false;
+
+        $('resetArea').disabled = false;
+
+
+        $('activeArea').textContent = selectionTitle();
+
+
+        status(
+
+            'areaStatus',
+
+            `Active boundary: ${selectionTitle()}. ${format(selectedAdminFeatures.length)} polygon features.`
+
+        );
+
+
+        status(
+
+            'roadStatus',
+
+            'Ready to retrieve roads for this selected area.'
+
+        );
+
+
+        status(
+
+            'drainStatus',
+
+            'Ready to retrieve drainage for this selected area.'
+
+        );
+
+
+        // Preserve the uploaded EA dataset.
+        // Recalculate the population when selection changes.
+
+        if(eaSource && populationField){
+
+            updatePopulationSelection();
+
+        }
+
+
+        drawAreaMapLabel();
+
+        refreshMapSize();
+
+
+    }catch(e){
+
+        selectedAOI = null;
+
+        alert(
+            'Unable to construct selected boundary: '+e.message
+        );
+
+
+        $('fetchRoads').disabled = true;
+
+        $('fetchDrain').disabled = true;
+
+        $('loadRoads').disabled = true;
+
+        $('loadDrain').disabled = true;
+
+
+        status(
+            'areaStatus',
+            e.message
+        );
+
+    }
+
+}
+
+
+$('zoomSelected').onclick=()=>{
+
+    if(adminLayer){
+
+        map.fitBounds(
+
+            adminLayer.getBounds(),
+
+            {
+
+                padding:[25,25],
+
+                maxZoom:13
+
+            }
+
+        );
+
+        refreshMapSize();
+
+    }
+
+};
+
+
+$('resetArea').onclick=()=>{
+
+    $('region').value = '';
+
+    setOptions(
+        'district',
+        [],
+        'All districts'
+    );
+
+    setOptions(
+        'ward',
+        [],
+        'All wards'
+    );
+
+    $('district').disabled = true;
+
+    $('ward').disabled = true;
+
+    updateStudyArea();
+
+};
+
+
+/* ============================================================
+   STEP 3 | EA POPULATION DATA
+============================================================ */
+
+$('eaFile').addEventListener('change',async()=>{
+
+    const file = selectedFile('eaFile');
+
+    if(!file)return;
+
+
+    try{
+
+        const data = asFC(
+            await readJSON(file)
+        );
+
+
+        eaSource = turf.featureCollection(
+
+            data.features.filter(f=>
+
+                f.geometry &&
+
+                ['Polygon','MultiPolygon'].includes(
+                    f.geometry.type
+                )
+
+            )
+
+        );
+
+
+        if(!eaSource.features.length){
+
+            throw new Error(
+                'No EA polygon geometry found.'
+            );
+
+        }
+
+
+        const names = fieldNames(eaSource);
+
+
+        populateField(
+
+            'popField',
+
+            names,
+
+            findField(names,[
+
+                'enum_pop',
+
+                'population',
+
+                'pop_total',
+
+                'pop_2024',
+
+                'pop_23',
+
+                'census_pop_23',
+
+                'total_pop',
+
+                'pop'
+
+            ])
+
+        );
+
+
+        populateField(
+
+            'eaCodeField',
+
+            names,
+
+            findField(names,[
+
+                'ea_code',
+
+                'eacode',
+
+                'ea_id',
+
+                'eaname',
+
+                'id'
+
+            ])
+
+        );
+
+
+        populationField = $('popField').value;
+
+        eaCodeField = $('eaCodeField').value;
+
+
+        $('loadEA').disabled = !selectedAOI;
+
+
+        status(
+
+            'eaStatus',
+
+            `${format(eaSource.features.length)} EA polygons loaded. Confirm population field and click LOAD / UPDATE SELECTED POPULATION.`
+
+        );
+
+
+        if(selectedAOI && populationField){
+
+            updatePopulationSelection();
+
+        }
+
+
+    }catch(e){
+
+        eaSource = null;
+
+        alert(
+            'EA population data error: '+e.message
+        );
+
+    }
+
+});
+
+
+$('popField').onchange=()=>{
+
+    populationField = $('popField').value;
+
+};
+
+
+$('eaCodeField').onchange=()=>{
+
+    eaCodeField = $('eaCodeField').value;
+
+};
+
+
+/* ============================================================
+   POPULATION INTERSECTION
+============================================================ */
+
+function populationIntersection(ea,aoi){
+
+    try{
+
+        if(!turf.booleanIntersects(ea,aoi)){
+
+            return null;
+
+        }
+
+
+        return turf.intersect(
+
+            turf.featureCollection([
+
+                ea,
+
+                aoi
+
+            ])
+
+        );
+
+
+    }catch(e){
+
+        return null;
+
+    }
+
+}
+
+
+/* ============================================================
+   CALCULATE SELECTED AREA POPULATION
+============================================================ */
+
+function updatePopulationSelection(){
+
+    selectedEAs = [];
+
+    selectedPopulation = 0;
+
+
+    removeLayer(eaLayer);
+
+    eaLayer = null;
+
+
+    if(
+        !selectedAOI ||
+
+        !eaSource ||
+
+        !populationField
+    ){
+
+        $('kPop').textContent = '0';
+
+        $('kEA').textContent = '0';
+
+        $('mainPopulation').textContent = 'Not loaded';
+
+        $('populationDetail').textContent =
+
+            'Upload an EA population GeoJSON and select its population field.';
+
+        drawAreaMapLabel();
+
+        return;
+
+    }
+
+
+    const selectedFeatures = [];
+
+
+    for(let i=0;i<eaSource.features.length;i++){
+
+        const ea = eaSource.features[i];
+
+
+        const originalPopulation = num(
+
+            ea.properties?.[populationField]
+
+        );
+
+
+        if(originalPopulation<0)continue;
+
+
+        const originalArea = turf.area(ea);
+
+
+        if(originalArea<=0)continue;
+
+
+        const intersection = populationIntersection(
+
+            ea,
+
+            selectedAOI
+
+        );
+
+
+        if(!intersection)continue;
+
+
+        const intersectedArea = turf.area(
+            intersection
+        );
+
+
+        if(intersectedArea<=0)continue;
+
+
+        const fraction = Math.min(
+
+            1,
+
+            intersectedArea/originalArea
+
+        );
+
+
+        const allocatedPopulation =
+
+            originalPopulation*fraction;
+
+
+        const identifier = eaCodeField?
+
+            ea.properties?.[eaCodeField]:
+
+            (
+                ea.properties?.EA_code ||
+                ea.properties?.eaname ||
+                i+1
+            );
+
+
+        const clipped = turf.feature(
+
+            intersection.geometry,
+
+            {
+
+                ...ea.properties,
+
+                ea_identifier:identifier,
+
+                source_population:originalPopulation,
+
+                selected_area_fraction:Number(
+                    fraction.toFixed(6)
+                ),
+
+                allocated_population:Number(
+                    allocatedPopulation.toFixed(2)
+                ),
+
+                source_EA_index:i
+
+            }
+
+        );
+
+
+        selectedFeatures.push(clipped);
+
+
+        selectedPopulation += allocatedPopulation;
+
+    }
+
+
+    selectedEAs = selectedFeatures;
+
+
+    $('kPop').textContent = format(
+        selectedPopulation
+    );
+
+    $('kEA').textContent = format(
+        selectedEAs.length
+    );
+
+
+    $('mainPopulation').textContent = format(
+        selectedPopulation
+    );
+
+
+    $('populationDetail').innerHTML = `
+
+        ${format(selectedEAs.length)} intersecting EA polygons<br>
+
+        <b>Population field:</b> ${safe(populationField)}<br>
+
+        <b>Selected area:</b> ${safe(selectionTitle())}<br>
+
+        <b>Allocation:</b> Area-weighted EA population
+
+    `;
+
+
+    if(selectedEAs.length){
+
+        drawSelectedEAs();
+
+    }
+
+
+    status(
+
+        'eaStatus',
+
+        `${format(selectedEAs.length)} intersecting EAs. Selected-area population: ${format(selectedPopulation)}.`
+
+    );
+
+
+    drawAreaMapLabel();
+
+
+    updateAnalysisAvailability();
+
+}
+
+
+/* ============================================================
+   LOAD/UPDATE POPULATION
+============================================================ */
+
+$('loadEA').onclick=()=>{
+
+    if(!eaSource){
+
+        alert(
+            'Upload EA population GeoJSON first.'
+        );
+
+        return;
+
+    }
+
+
+    if(!selectedAOI){
+
+        alert(
+            'Select a Region/LGA first.'
+        );
+
+        return;
+
+    }
+
+
+    populationField = $('popField').value;
+
+    eaCodeField = $('eaCodeField').value;
+
+
+    if(!populationField){
+
+        alert(
+            'Select the population attribute.'
+        );
+
+        return;
+
+    }
+
+
+    updatePopulationSelection();
+
+
+    if(!selectedEAs.length){
+
+        alert(
+
+            'No EA polygons intersect the selected area. Check the population file geometry, coordinate system and selected administrative boundary.'
+
+        );
+
+    }
+
+};
+
+
+/* ============================================================
+   DRAW SELECTED EA POLYGONS AND POPULATION POPUPS
+============================================================ */
+
+function drawSelectedEAs(){
+
+    removeLayer(eaLayer);
+
+
+    eaLayer = L.geoJSON(
+
+        turf.featureCollection(selectedEAs),
+
+        {
+
+            style:{
+
+                color:'#7652cc',
+
+                weight:.7,
+
+                fillColor:'#b6a3f5',
+
+                fillOpacity:.17
+
+            },
+
+
+            onEachFeature:(f,layer)=>{
+
+                const p = f.properties||{};
+
+
+                layer.bindPopup(`
+
+                    <b>ENUMERATION AREA</b><br>
+
+                    EA ID: ${safe(p.ea_identifier)}<br>
+
+                    Original EA population:
+                    ${format(p.source_population)}<br>
+
+                    Selected-area population:
+                    <b>${format(p.allocated_population)}</b><br>
+
+                    Area inside selection:
+                    ${(p.selected_area_fraction*100).toFixed(1)}%<br>
+
+                    <small>${safe(selectionTitle())}</small>
+
+                `);
+
+
+                layer.bindTooltip(
+
+                    `EA: ${safe(p.ea_identifier)} | Population: ${format(p.allocated_population)}`,
+
+                    {
+
+                        sticky:true
+
+                    }
+
+                );
+
+            }
+
+        }
+
+    ).addTo(map);
+
+
+    refreshMapSize();
+
+}
+
+
+/* ============================================================
+   MAP AREA LABEL
+============================================================ */
+
+function drawAreaMapLabel(){
+
+    removeLayer(mapLabelLayer);
+
+    mapLabelLayer = null;
+
+
+    if(!selectedAOI)return;
+
+
+    let point;
+
+
+    try{
+
+        point = turf.pointOnFeature(
+            selectedAOI
+        );
+
+    }catch(e){
+
+        point = turf.centroid(
+            selectedAOI
+        );
+
+    }
+
+
+    const coordinates =
+        point.geometry.coordinates;
+
+
+    const populationText = eaSource && populationField?
+
+        format(selectedPopulation):
+
+        'Not loaded';
+
+
+    const html = `
+
+        <div class="map-area-label">
+
+            <strong>${safe($('region').value)}</strong><br>
+
+            ${safe($('district').value||'All districts')} |
+            ${safe($('ward').value||'All wards')}<br>
+
+            <b>Population: ${populationText}</b>
+
+        </div>
+
+    `;
+
+
+    mapLabelLayer = L.marker(
+
+        [
+
+            coordinates[1],
+
+            coordinates[0]
+
+        ],
+
+        {
+
+            interactive:false,
+
+            keyboard:false,
+
+            icon:L.divIcon({
+
+                className:'map-area-marker',
+
+                html,
+
+                iconSize:[190,65],
+
+                iconAnchor:[0,0]
+
+            })
+
+        }
+
+    ).addTo(map);
+
+}
+
+
+/* ============================================================
+   FETCH OSM DATA FOR SELECTED AOI
+============================================================ */
+
+async function fetchOSM(kind){
+
+    if(!selectedAOI){
+
+        throw new Error(
+            'Select a Region/LGA before fetching data.'
+        );
+
+    }
+
+
+    const bounds = turf.bbox(selectedAOI);
+
+
+    const margin = 0.015;
+
+
+    const south = Math.max(
+        -90,
+        bounds[1]-margin
+    );
+
+
+    const west = Math.max(
+        -180,
+        bounds[0]-margin
+    );
+
+
+    const north = Math.min(
+        90,
+        bounds[3]+margin
+    );
+
+
+    const east = Math.min(
+        180,
+        bounds[2]+margin
+    );
+
+
+    const tag = kind==='roads'?
+
+        'highway':
+
+        'waterway';
+
+
+    const query = `
+
+        [out:json][timeout:180];
+
+        way(${south},${west},${north},${east})
+        ["${tag}"];
+
+        out geom;
+
+    `;
+
+
+    const endpoints = [
+
+        'https://overpass-api.de/api/interpreter',
+
+        'https://overpass.kumi.systems/api/interpreter'
+
+    ];
+
+
+    let data = null;
+
+    let lastError = null;
+
+
+    for(const url of endpoints){
+
+        try{
+
+            const response = await fetch(
+
+                url,
+
+                {
+
+                    method:'POST',
+
+                    headers:{
+
+                        'Content-Type':
+                        'application/x-www-form-urlencoded'
+
+                    },
+
+                    body:'data='+encodeURIComponent(query)
+
+                }
+
+            );
+
+
+            if(!response.ok){
+
+                throw new Error(
+                    'HTTP '+response.status
+                );
+
+            }
+
+
+            data = await response.json();
+
+            break;
+
+
+        }catch(e){
+
+            lastError = e;
+
+        }
+
+    }
+
+
+    if(!data){
+
+        throw new Error(
+
+            lastError?.message||
+
+            'OpenStreetMap Overpass service unavailable.'
+
+        );
+
+    }
+
+
+    const features = [];
+
+
+    data.elements
+
+        .filter(e=>
+
+            e.type==='way' &&
+
+            e.geometry &&
+
+            e.geometry.length>=2
+
+        )
+
+        .forEach(e=>{
+
+
+            const coordinates = e.geometry.map(p=>[
+
+                p.lon,
+
+                p.lat
+
+            ]);
+
+
+            features.push(
+
+                turf.lineString(
+
+                    coordinates,
+
+                    {
+
+                        ...(e.tags||{}),
+
+                        osm_id:e.id
+
+                    }
+
+                )
+
+            );
+
+        });
+
+
+    return turf.featureCollection(features);
+
+}
+
+
+/* ============================================================
+   LINE GEOMETRY HELPERS
+============================================================ */
+
+function getLineParts(feature){
+
+    const g = feature.geometry;
+
+    const properties = feature.properties||{};
+
+
+    if(g.type==='LineString'){
+
+        return [
+
+            turf.lineString(
+
+                g.coordinates,
+
+                {...properties}
+
+            )
+
+        ];
+
+    }
+
+
+    if(g.type==='MultiLineString'){
+
+        return g.coordinates.map(coords=>
+
+            turf.lineString(
+
+                coords,
+
+                {...properties}
+
+            )
+
+        );
+
+    }
+
+
+    return [];
+
+}
+
+
+/* ============================================================
+   CLIP LINE TO SELECTED BOUNDARY
+============================================================ */
+
+function clipLineToAOI(line,aoi,boundary){
+
+    const totalLength = lineLength(line);
+
+
+    if(totalLength<=0)return [];
+
+
+    const cuts = [
+
+        0,
+
+        totalLength
+
+    ];
+
+
+    try{
+
+        const intersections = turf.lineIntersect(
+
+            line,
+
+            boundary
+
+        );
+
+
+        intersections.features.forEach(point=>{
+
+
+            try{
+
+                const nearest = turf.nearestPointOnLine(
+
+                    line,
+
+                    point,
+
+                    {
+
+                        units:'kilometers'
+
+                    }
+
+                );
+
+
+                const distance = num(
+
+                    nearest.properties?.location
+
+                );
+
+
+                if(
+
+                    distance>0.000001 &&
+
+                    distance<totalLength-0.000001
+
+                ){
+
+                    cuts.push(distance);
+
+                }
+
+
+            }catch(e){}
+
+        });
+
+
+    }catch(e){
+
+        console.warn(
+            'Boundary intersection warning:',
+            e
+        );
+
+    }
+
+
+    cuts.sort((a,b)=>a-b);
+
+
+    const unique = [];
+
+
+    cuts.forEach(value=>{
+
+        if(
+
+            !unique.length ||
+
+            Math.abs(
+                value-unique[unique.length-1]
+            )>0.000001
+
+        ){
+
+            unique.push(value);
+
+        }
+
+    });
+
+
+    const output = [];
+
+
+    for(let i=0;i<unique.length-1;i++){
+
+
+        const start = unique[i];
+
+        const end = unique[i+1];
+
+
+        if(end-start<0.000001)continue;
+
+
+        try{
+
+
+            const piece = turf.lineSliceAlong(
+
+                line,
+
+                start,
+
+                end,
+
+                {
+
+                    units:'kilometers'
+
+                }
+
+            );
+
+
+            if(!piece?.geometry)continue;
+
+
+            const midpoint = turf.along(
+
+                piece,
+
+                lineLength(piece)/2,
+
+                {
+
+                    units:'kilometers'
+
+                }
+
+            );
+
+
+            if(
+
+                turf.booleanPointInPolygon(
+
+                    midpoint,
+
+                    aoi
+
+                )
+
+            ){
+
+                output.push(piece);
+
+            }
+
+
+        }catch(e){}
+
+    }
+
+
+    return output;
+
+}
+
+
+/* ============================================================
+   CLIP ALL LINE FEATURES TO SELECTED AOI
+============================================================ */
+
+function clipToSelectedArea(source){
+
+    if(!source || !selectedAOI){
+
+        return turf.featureCollection([]);
+
+    }
+
+
+    const boundary = turf.polygonToLine(
+        selectedAOI
+    );
+
+
+    const features = [];
+
+
+    source.features.forEach((original,index)=>{
+
+
+        getLineParts(original).forEach(
+
+            (part,partIndex)=>{
+
+
+                const pieces = clipLineToAOI(
+
+                    part,
+
+                    selectedAOI,
+
+                    boundary
+
+                );
+
+
+                pieces.forEach((piece,pieceIndex)=>{
+
+
+                    piece.properties = {
+
+                        ...(original.properties||{}),
+
+                        source_feature_index:index,
+
+                        source_part_index:partIndex,
+
+                        clipped_piece_index:pieceIndex
+
+                    };
+
+
+                    features.push(piece);
+
+                });
+
+            }
+
+        );
+
+    });
+
+
+    return turf.featureCollection(features);
+
+}
+
+
+/* ============================================================
+   DRAW ROADS
+============================================================ */
+
+function drawRoads(){
+
+    removeLayer(roadLayer);
+
+    roadLayer = L.geoJSON(
+
+        selectedRoads,
+
+        {
+
+            style:{
+
+                color:'#8c6c45',
+
+                weight:1.8,
+
+                opacity:.9
+
+            },
+
+
+            onEachFeature:(f,layer)=>{
+
+                layer.bindPopup(`
+
+                    <b>${safe(featureName(f,0))}</b><br>
+
+                    Road class:
+                    ${safe(f.properties?.highway||'Not specified')}<br>
+
+                    Study area:
+                    ${safe(selectionTitle())}
+
+                `);
+
+            }
+
+        }
+
+    ).addTo(map);
+
+
+    const totalLength = selectedRoads.features.reduce(
+
+        (sum,f)=>sum+lineLength(f),
+
+        0
+
+    );
+
+
+    $('kRoad').textContent = format(
+
+        selectedRoads.features.length
+
+    );
+
+
+    $('kLength').textContent =
+
+        totalLength.toLocaleString(
+
+            'en-US',
+
+            {maximumFractionDigits:1}
+
+        )+' km';
+
+
+    status(
+
+        'roadStatus',
+
+        `${format(selectedRoads.features.length)} road segments clipped to selected area. Road length: ${totalLength.toFixed(2)} km.`
+
+    );
+
+
+    updateAnalysisAvailability();
+
+    refreshMapSize();
+
+}
+
+
+/* ============================================================
+   DRAW DRAINAGE
+============================================================ */
+
+function drawDrainage(){
+
+    removeLayer(drainLayer);
+
+
+    drainLayer = L.geoJSON(
+
+        selectedDrains,
+
+        {
+
+            style:{
+
+                color:'#2868d7',
+
+                weight:2.3,
+
+                opacity:.9
+
+            }
+
+        }
+
+    ).addTo(map);
+
+
+    status(
+
+        'drainStatus',
+
+        `${format(selectedDrains.features.length)} drainage/waterway segments within the selected boundary.`
+
+    );
+
+
+    refreshMapSize();
+
+}
+
+
+/* ============================================================
+   FETCH SELECTED AREA ROADS
+============================================================ */
+
+$('fetchRoads').onclick=async()=>{
+
+    if(!selectedAOI){
+
+        alert(
+            'Select a Region/LGA first.'
+        );
+
+        return;
+
+    }
+
+
+    $('fetchRoads').disabled = true;
+
+
+    status(
+
+        'roadStatus',
+
+        'Retrieving selected-area roads from OpenStreetMap...'
+
+    );
+
+
+    try{
+
+
+        roadSource = await fetchOSM('roads');
+
+
+        selectedRoads = clipToSelectedArea(
+            roadSource
+        );
+
+
+        clearResults();
+
+        drawRoads();
+
+
+        if(!selectedRoads.features.length){
+
+            status(
+
+                'roadStatus',
+
+                'No road features were returned within the selected boundary.'
+
+            );
+
+        }
+
+
+    }catch(e){
+
+        status(
+
+            'roadStatus',
+
+            'Road retrieval error: '+e.message
+
+        );
+
+
+        alert(e.message);
+
+
+    }finally{
+
+        $('fetchRoads').disabled = !selectedAOI;
+
+    }
+
+};
+
+
+/* ============================================================
+   FETCH SELECTED AREA DRAINAGE
+============================================================ */
+
+$('fetchDrain').onclick=async()=>{
+
+    if(!selectedAOI){
+
+        alert(
+            'Select a Region/LGA first.'
+        );
+
+        return;
+
+    }
+
+
+    $('fetchDrain').disabled = true;
+
+
+    status(
+
+        'drainStatus',
+
+        'Retrieving selected-area waterways from OpenStreetMap...'
+
+    );
+
+
+    try{
+
+
+        drainSource = await fetchOSM('drainage');
+
+
+        selectedDrains = clipToSelectedArea(
+            drainSource
+        );
+
+
+        clearResults();
+
+        drawDrainage();
+
+
+        if(!selectedDrains.features.length){
+
+            status(
+
+                'drainStatus',
+
+                'No mapped drainage/waterway features were returned for this selected area.'
+
+            );
+
+        }
+
+
+    }catch(e){
+
+        status(
+
+            'drainStatus',
+
+            'Drainage retrieval error: '+e.message
+
+        );
+
+
+        alert(e.message);
+
+
+    }finally{
+
+        $('fetchDrain').disabled = !selectedAOI;
+
+    }
+
+};
+
+
+/* ============================================================
+   UPLOAD ROAD GEOJSON
+============================================================ */
+
+$('loadRoads').onclick=async()=>{
+
+    const file = selectedFile('roadFile');
+
+
+    if(!file){
+
+        alert('Select a road GeoJSON.');
+
+        return;
+
+    }
+
+
+    if(!selectedAOI){
+
+        alert(
+            'Select the administrative area before loading roads.'
+        );
+
+        return;
+
+    }
+
+
+    try{
+
+        roadSource = asFC(
+            await readJSON(file)
+        );
+
+
+        selectedRoads = clipToSelectedArea(
+            roadSource
+        );
+
+
+        clearResults();
+
+        drawRoads();
+
+
+    }catch(e){
+
+        alert(
+            'Road GeoJSON error: '+e.message
+        );
+
+    }
+
+};
+
+
+/* ============================================================
+   UPLOAD DRAINAGE GEOJSON
+============================================================ */
+
+$('loadDrain').onclick=async()=>{
+
+    const file = selectedFile('drainFile');
+
+
+    if(!file){
+
+        alert('Select a drainage GeoJSON.');
+
+        return;
+
+    }
+
+
+    if(!selectedAOI){
+
+        alert(
+            'Select the administrative area before loading drainage.'
+        );
+
+        return;
+
+    }
+
+
+    try{
+
+        drainSource = asFC(
+            await readJSON(file)
+        );
+
+
+        selectedDrains = clipToSelectedArea(
+            drainSource
+        );
+
+
+        clearResults();
+
+        drawDrainage();
+
+
+    }catch(e){
+
+        alert(
+            'Drainage GeoJSON error: '+e.message
+        );
+
+    }
+
+};
+
+
+/* ============================================================
+   ROAD IMPORTANCE SCORE
+============================================================ */
+
+function roadImportance(feature){
+
+    const highway = String(
+
+        feature.properties?.highway||''
+
+    ).toLowerCase();
+
+
+    const scores = {
+
+        motorway:100,
+
+        trunk:95,
+
+        primary:90,
+
+        secondary:80,
+
+        tertiary:65,
+
+        unclassified:45,
+
+        residential:40,
+
+        living_street:30,
+
+        service:25,
+
+        track:15,
+
+        path:10,
+
+        footway:5,
+
+        cycleway:5
+
+    };
+
+
+    return scores[highway]??35;
+
+}
+
+
+/* ============================================================
+   POPULATION AND ROAD BUFFER
+============================================================ */
+
+function normalize(value,min,max){
+
+    if(max<=min)return 0;
+
+
+    return Math.max(
+
+        0,
+
+        Math.min(
+
+            100,
+
+            ((value-min)/(max-min))*100
+
+        )
+
+    );
+
+}
+
+
+function areaWeights(){
+
+    return {
+
+        pop:num($('wPop').value),
+
+        road:num($('wRoad').value),
+
+        drain:num($('wDrain').value)
+
+    };
+
+}
+
+
+function weightedScore(pop,road,drain,w,hasDrain){
+
+    const active = {
+
+        pop:w.pop,
+
+        road:w.road,
+
+        drain:hasDrain?w.drain:0
+
+    };
+
+
+    const total =
+
+        active.pop+
+
+        active.road+
+
+        active.drain;
+
+
+    if(total<=0)return 0;
+
+
+    return (
+
+        pop*active.pop+
+
+        road*active.road+
+
+        drain*active.drain
+
+    )/total;
+
+}
+
+
+function classify(score){
+
+    if(score>=70)return 'High';
+
+    if(score>=40)return 'Medium';
+
+    return 'Low';
+
+}
+
+
+$('wPop').oninput=()=>{
+
+    $('wPopText').textContent=$('wPop').value+'%';
+
+};
+
+
+$('wRoad').oninput=()=>{
+
+    $('wRoadText').textContent=$('wRoad').value+'%';
+
+};
+
+
+$('wDrain').oninput=()=>{
+
+    $('wDrainText').textContent=$('wDrain').value+'%';
+
+};
+
+
+/* ============================================================
+   ROAD PROXIMITY BUFFER CLIPPED TO AOI
+============================================================ */
+
+function makeRoadBuffer(road){
+
+    const radius = num($('buffer').value);
+
+
+    const buffer = turf.buffer(
+
+        road,
+
+        radius/1000,
+
+        {
+
+            units:'kilometers'
+
+        }
+
+    );
+
+
+    if(!buffer)return null;
+
+
+    try{
+
+        return turf.intersect(
+
+            turf.featureCollection([
+
+                buffer,
+
+                selectedAOI
+
+            ])
+
+        );
+
+    }catch(e){
+
+        return null;
+
+    }
+
+}
+
+
+/* ============================================================
+   BOUNDING BOX QUICK FILTER
+============================================================ */
+
+function boundsIntersect(a,b){
+
+    const A = turf.bbox(a);
+
+    const B = turf.bbox(b);
+
+
+    return !(
+
+        A[2]<B[0] ||
+
+        A[0]>B[2] ||
+
+        A[3]<B[1] ||
+
+        A[1]>B[3]
+
+    );
+
+}
+
+
+/* ============================================================
+   ROAD POPULATION EXPOSURE
+============================================================ */
+
+function estimateRoadExposure(buffer){
+
+    if(!buffer)return 0;
+
+
+    let total = 0;
+
+
+    for(const ea of selectedEAs){
+
+
+        if(!boundsIntersect(buffer,ea))continue;
+
+
+        try{
+
+
+            const intersection = turf.intersect(
+
+                turf.featureCollection([
+
+                    buffer,
+
+                    ea
+
+                ])
+
+            );
+
+
+            if(!intersection)continue;
+
+
+            const eaArea = turf.area(ea);
+
+
+            if(eaArea<=0)continue;
+
+
+            const fraction = Math.min(
+
+                1,
+
+                turf.area(intersection)/eaArea
+
+            );
+
+
+            total +=
+
+                num(ea.properties.allocated_population)*fraction;
+
+
+        }catch(e){}
+
+    }
+
+
+    return total;
+
+}
+
+
+/* ============================================================
+   DRAINAGE PROXIMITY
+============================================================ */
+
+function drainageProximity(road){
+
+    const drains = selectedDrains?.features||[];
+
+
+    if(!drains.length)return 0;
+
+
+    let nearest = Infinity;
+
+
+    try{
+
+
+        const midpoint = turf.along(
+
+            road,
+
+            lineLength(road)/2,
+
+            {
+
+                units:'kilometers'
+
+            }
+
+        );
+
+
+        for(const drainage of drains){
+
+
+            try{
+
+
+                const distance = turf.pointToLineDistance(
+
+                    midpoint,
+
+                    drainage,
+
+                    {
+
+                        units:'kilometers'
+
+                    }
+
+                )*1000;
+
+
+                nearest = Math.min(
+
+                    nearest,
+
+                    distance
+
+                );
+
+
+            }catch(e){}
+
+        }
+
+
+    }catch(e){}
+
+
+    if(!Number.isFinite(nearest))return 0;
+
+
+    return Math.max(
+
+        0,
+
+        100-nearest/10
+
+    );
+
+}
+
+
+/* ============================================================
+   ANALYSIS REQUIREMENT CHECK
+============================================================ */
+
+function updateAnalysisAvailability(){
+
+    const ready = Boolean(
+
+        selectedAOI &&
+
+        selectedEAs.length &&
+
+        selectedRoads?.features.length
+
+    );
+
+
+    $('analyse').disabled = !ready;
+
+
+    if(ready){
+
+        status(
+
+            'analysisStatus',
+
+            'Selected administrative boundary, EA population and road network are ready.'
+
+        );
+
+    }else{
+
+        status(
+
+            'analysisStatus',
+
+            'Analysis requires the selected area, matching EA population and road data.'
+
+        );
+
+    }
+
+}
+
+
+/* ============================================================
+   RUN SELECTED AREA ANALYSIS
+============================================================ */
+
+$('analyse').onclick=async()=>{
+
+
+    if(!selectedAOI){
+
+        alert(
+            'Select the administrative area first.'
+        );
+
+        return;
+
+    }
+
+
+    if(!selectedRoads?.features.length){
+
+        alert(
+            'Fetch or upload roads for the selected area.'
+        );
+
+        return;
+
+    }
+
+
+    if(!selectedEAs.length){
+
+        alert(
+            'Load EA population data for the selected area.'
+        );
+
+        return;
+
+    }
+
+
+    const roads = selectedRoads.features;
+
+    const w = areaWeights();
+
+
+    $('analyse').disabled = true;
+
+    $('progressBar').style.width = '0%';
+
+
+    status(
+
+        'analysisStatus',
+
+        'Calculating selected-area population exposure...'
+
+    );
+
+
+    try{
+
+
+        const raw = [];
+
+
+        for(let i=0;i<roads.length;i++){
+
+
+            const road = roads[i];
+
+
+            const buffer = makeRoadBuffer(road);
+
+
+            const exposure = estimateRoadExposure(
+                buffer
+            );
+
+
+            const importance = roadImportance(
+                road
+            );
+
+
+            const drainage = drainageProximity(
+                road
+            );
+
+
+            raw.push({
+
+                feature:road,
+
+                id:
+                    road.properties?.osm_id||
+
+                    road.properties?.id||
+
+                    road.properties?.source_feature_index||
+
+                    i+1,
+
+                name:featureName(road,i),
+
+                class:
+                    road.properties?.highway||
+
+                    'Not specified',
+
+                length:lineLength(road),
+
+                exposure,
+
+                importance,
+
+                drainage
+
+            });
+
+
+            if(i%10===0){
+
+                const percent = Math.round(
+
+                    ((i+1)/roads.length)*100
+
+                );
+
+
+                $('progressBar').style.width =
+                    percent+'%';
+
+
+                status(
+
+                    'analysisStatus',
+
+                    `Processing selected-area road segment ${format(i+1)} of ${format(roads.length)} (${percent}%).`
+
+                );
+
+
+                await new Promise(resolve=>
+
+                    setTimeout(resolve,0)
+
+                );
+
+            }
+
+        }
+
+
+        const maxPop = Math.max(
+
+            ...raw.map(r=>r.exposure),
+
+            0
+
+        );
+
+
+        const minPop = Math.min(
+
+            ...raw.map(r=>r.exposure),
+
+            0
+
+        );
+
+
+        results = raw.map(r=>{
+
+
+            const popScore = normalize(
+
+                r.exposure,
+
+                minPop,
+
+                maxPop
+
+            );
+
+
+            const score = weightedScore(
+
+                popScore,
+
+                r.importance,
+
+                r.drainage,
+
+                w,
+
+                Boolean(selectedDrains?.features.length)
+
+            );
+
+
+            return {
+
+                ...r,
+
+                popScore,
+
+                score:Number(score.toFixed(2)),
+
+                priority:classify(score)
+
+            };
+
+
+        })
+
+
+        .filter(r=>
+
+            r.exposure>=num($('minPop').value)
+
+        )
+
+
+        .sort((a,b)=>
+
+            b.score-a.score
+
+        );
+
+
+        drawPriorityLayer();
+
+        updateAnalytics();
+
+
+        $('exportCSV').disabled =
+            results.length===0;
+
+        $('exportGeo').disabled =
+            results.length===0;
+
+        $('exportEA').disabled =
+            selectedEAs.length===0;
+
+
+        status(
+
+            'analysisStatus',
+
+            `Analysis completed for ${selectionTitle()}. ${format(results.length)} roads ranked. Population base: ${format(selectedPopulation)}.`
+
+        );
+
+
+    }catch(e){
+
+        console.error(e);
+
+        alert(
+            'Analysis failed: '+e.message
+        );
+
+        status(
+            'analysisStatus',
+            e.message
+        );
+
+
+    }finally{
+
+        $('analyse').disabled = false;
+
+        $('progressBar').style.width = '100%';
+
+    }
+
+};
+
+
+/* ============================================================
+   PRIORITY MAP
+============================================================ */
+
+function drawPriorityLayer(){
+
+    removeLayer(resultLayer);
+
+
+    const features = results.map(r=>{
+
+
+        const f = JSON.parse(
+
+            JSON.stringify(r.feature)
+
+        );
+
+
+        f.properties = {
+
+            ...(f.properties||{}),
+
+            road_id:r.id,
+
+            road_name:r.name,
+
+            road_class:r.class,
+
+            road_length_km:r.length,
+
+            estimated_population_exposure:r.exposure,
+
+            population_score:r.popScore,
+
+            road_importance_score:r.importance,
+
+            drainage_proximity_score:r.drainage,
+
+            priority_index:r.score,
+
+            priority_class:r.priority,
+
+            study_region:$('region').value,
+
+            study_district:$('district').value,
+
+            study_ward:$('ward').value
+
+        };
+
+
+        return f;
+
+    });
+
+
+    resultLayer = L.geoJSON(
+
+        turf.featureCollection(features),
+
+        {
+
+
+            style:f=>{
+
+
+                const score = f.properties.priority_index;
+
+
+                return {
+
+                    color:
+
+                        score>=70?'#d71920':
+
+                        score>=40?'#f5a623':
+
+                        '#27945b',
+
+
+                    weight:
+
+                        score>=70?4:
+
+                        score>=40?3:
+
+                        2,
+
+
+                    opacity:.95
+
+                };
+
+            },
+
+
+            onEachFeature:(f,layer)=>{
+
+
+                const p = f.properties;
+
+
+                layer.bindPopup(`
+
+                    <b>${safe(p.road_name)}</b><br>
+
+                    Priority class:
+                    <b>${safe(p.priority_class)}</b><br>
+
+                    Priority index:
+                    ${p.priority_index}<br>
+
+                    Road class:
+                    ${safe(p.road_class)}<br>
+
+                    Estimated population exposure:
+                    ${format(p.estimated_population_exposure)}<br>
+
+                    Road length:
+                    ${p.road_length_km.toFixed(3)} km<br>
+
+                    Selected area:
+                    ${safe(p.study_region)}
+
+                `);
+
+            }
+
+        }
+
+    ).addTo(map);
+
+
+    refreshMapSize();
+
+}
+
+
+/* ============================================================
+   UPDATE ANALYTICS
+============================================================ */
+
+function updateAnalytics(){
+
+    const high = results.filter(r=>
+        r.priority==='High'
+    );
+
+
+    const medium = results.filter(r=>
+        r.priority==='Medium'
+    );
+
+
+    const low = results.filter(r=>
+        r.priority==='Low'
+    );
+
+
+    $('kHigh').textContent = format(
+        high.length
+    );
+
+
+    $('kExposure').textContent = format(
+
+        results.reduce(
+
+            (s,r)=>s+r.exposure,
+
+            0
+
+        )
+
+    );
+
+
+    const groups = [
+
+        high,
+
+        medium,
+
+        low
+
+    ];
+
+
+    const labels = [
+
+        'High',
+
+        'Medium',
+
+        'Low'
+
+    ];
+
+
+    if(priorityChart){
+
+        priorityChart.destroy();
+
+    }
+
+
+    priorityChart = new Chart(
+
+        $('priorityChart'),
+
+        {
+
+            type:'doughnut',
+
+            data:{
+
+                labels,
+
+                datasets:[{
+
+                    data:groups.map(g=>g.length),
+
+                    backgroundColor:[
+
+                        '#d71920',
+
+                        '#f5a623',
+
+                        '#27945b'
+
+                    ]
+
+                }]
+
+            },
+
+
+            options:{
+
+                responsive:true,
+
+                maintainAspectRatio:false,
+
+                plugins:{
+
+                    legend:{
+
+                        position:'bottom',
+
+                        labels:{
+
+                            font:{size:10}
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+    );
+
+
+    if(exposureChart){
+
+        exposureChart.destroy();
+
+    }
+
+
+    exposureChart = new Chart(
+
+        $('exposureChart'),
+
+        {
+
+            type:'bar',
+
+            data:{
+
+                labels,
+
+                datasets:[{
+
+                    label:'Summed road-level population exposure',
+
+                    data:groups.map(g=>
+
+                        g.reduce(
+
+                            (s,r)=>s+r.exposure,
+
+                            0
+
+                        )
+
+                    ),
+
+                    backgroundColor:[
+
+                        '#d71920',
+
+                        '#f5a623',
+
+                        '#27945b'
+
+                    ]
+
+                }]
+
+            },
+
+
+            options:{
+
+                responsive:true,
+
+                maintainAspectRatio:false,
+
+                scales:{
+
+                    y:{
+
+                        beginAtZero:true,
+
+                        ticks:{font:{size:9}}
+
+                    },
+
+                    x:{
+
+                        ticks:{font:{size:10}}
+
+                    }
+
+                },
+
+                plugins:{
+
+                    legend:{display:false}
+
+                }
+
+            }
+
+        }
+
+    );
+
+
+    $('priorityTable').innerHTML =
+
+        results.slice(0,150).map(r=>{
+
+
+            const cls =
+
+                r.priority==='High'?
+
+                'priority-high':
+
+                r.priority==='Medium'?
+
+                'priority-medium':
+
+                'priority-low';
+
+
+            return `
+
+                <tr>
+
+                    <td>${safe(r.name)}</td>
+
+                    <td>${safe(r.class)}</td>
+
+                    <td>${format(r.exposure)}</td>
+
+                    <td class="${cls}">${r.score}</td>
+
+                </tr>
+
+            `;
+
+
+        }).join('') ||
+
+
+        '<tr><td colspan="4">No results.</td></tr>';
+
+}
+
+
+/* ============================================================
+   EXPORT UTILITIES
+============================================================ */
+
+function download(content,filename,type){
+
+    const blob = new Blob(
+
+        [content],
+
+        {type}
+
+    );
+
+
+    const url = URL.createObjectURL(blob);
+
+
+    const a = document.createElement('a');
+
+    a.href = url;
+
+    a.download = filename;
+
+    a.click();
+
+
+    setTimeout(()=>{
+
+        URL.revokeObjectURL(url);
+
+    },1000);
+
+}
+
+
+function filePrefix(){
+
+    return [
+
+        $('region').value||'Selected',
+
+        $('district').value||'AllDistricts',
+
+        $('ward').value||'AllWards'
+
+    ].join('_').replace(/[^a-zA-Z0-9_-]/g,'_');
+
+}
+
+
+/* ============================================================
+   CSV EXPORT
+============================================================ */
+
+$('exportCSV').onclick=()=>{
+
+    if(!results.length)return;
+
+
+    const fields = [
+
+        'id',
+
+        'name',
+
+        'class',
+
+        'length',
+
+        'exposure',
+
+        'importance',
+
+        'drainage',
+
+        'popScore',
+
+        'score',
+
+        'priority'
+
+    ];
+
+
+    const rows = [
+
+        fields.join(',')
+
+    ];
+
+
+    results.forEach(r=>{
+
+
+        rows.push(
+
+            fields.map(k=>
+
+                '"'+
+
+                String(r[k]??'').replace(/"/g,'""')+
+
+                '"'
+
+            ).join(',')
+
+        );
+
+    });
+
+
+    download(
+
+        rows.join('\n'),
+
+        `Gambia_${filePrefix()}_Road_Priority.csv`,
+
+        'text/csv'
+
+    );
+
+};
+
+
+/* ============================================================
+   ROAD GEOJSON EXPORT
+============================================================ */
+
+$('exportGeo').onclick=()=>{
+
+    if(!results.length)return;
+
+
+    const features = results.map(r=>{
+
+
+        const f = JSON.parse(
+
+            JSON.stringify(r.feature)
+
+        );
+
+
+        f.properties = {
+
+            ...(f.properties||{}),
+
+            road_id:r.id,
+
+            road_name:r.name,
+
+            road_class:r.class,
+
+            road_length_km:r.length,
+
+            estimated_population_exposure:r.exposure,
+
+            population_score:r.popScore,
+
+            road_importance_score:r.importance,
+
+            drainage_proximity_score:r.drainage,
+
+            priority_index:r.score,
+
+            priority_class:r.priority,
+
+            selected_region:$('region').value,
+
+            selected_district:$('district').value,
+
+            selected_ward:$('ward').value
+
+        };
+
+
+        return f;
+
+    });
+
+
+    download(
+
+        JSON.stringify(
+
+            turf.featureCollection(features)
+
+        ),
+
+        `Gambia_${filePrefix()}_Road_Priority.geojson`,
+
+        'application/geo+json'
+
+    );
+
+};
+
+
+/* ============================================================
+   SELECTED EA GEOJSON EXPORT
+============================================================ */
+
+$('exportEA').onclick=()=>{
+
+    if(!selectedEAs.length)return;
+
+
+    const features = selectedEAs.map(f=>
+
+        JSON.parse(
+
+            JSON.stringify(f)
+
+        )
+
+    );
+
+
+    download(
+
+        JSON.stringify(
+
+            turf.featureCollection(features)
+
+        ),
+
+        `Gambia_${filePrefix()}_EA_Population.geojson`,
+
+        'application/geo+json'
+
+    );
+
+};
+
+
+/* ============================================================
+   INITIAL BUTTON STATES
+============================================================ */
+
+$('region').disabled = true;
+
+$('district').disabled = true;
+
+$('ward').disabled = true;
+
+
+$('fetchRoads').disabled = true;
+
+$('fetchDrain').disabled = true;
+
+$('loadRoads').disabled = true;
+
+$('loadDrain').disabled = true;
+
+$('loadEA').disabled = true;
+
+
+$('analyse').disabled = true;
+
+$('zoomSelected').disabled = true;
+
+$('resetArea').disabled = true;
+
+
+$('exportCSV').disabled = true;
+
+$('exportGeo').disabled = true;
+
+$('exportEA').disabled = true;
+
+
+/* ============================================================
+   INITIAL MAP RENDER
+============================================================ */
+
+setTimeout(refreshMapSize,250);
+
+setTimeout(refreshMapSize,1000);
+
+console.log(
+    'SILKYSINGZ | Gambia Road Asset and Drainage Intelligence initialized.'
+);
+
+console.log(
+    'Basemaps: OSM | Esri Satellite | CARTO Light | OpenTopoMap'
+);
+
+console.log(
+    'Workflow: Administration -> Selection -> Population -> Roads -> Drainage -> Analysis.'
+);
+
+</script>
+
+</body>
+</html>
