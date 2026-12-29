@@ -1505,6 +1505,7 @@ let populationField = '';
 let eaCodeField = '';
 
 let activeBase = 'osm';
+let adminUsesEAFeatures = false;
 
 
 /* ============================================================
@@ -2065,6 +2066,8 @@ $('adminFile').addEventListener('change',async()=>{
             await readJSON(file)
         );
 
+        adminUsesEAFeatures = false;
+
         adminData = turf.featureCollection(
 
             data.features.filter(f=>
@@ -2499,83 +2502,23 @@ function getSelectedAdminFeatures(){
 
 function createAOI(features){
 
-    if(!features.length){
-
-        throw new Error(
-            'No administrative polygons match the selected area.'
-        );
-
+    if(!features || !features.length){
+        throw new Error('No administrative polygons match the selected area.');
     }
 
+    const valid = features.filter(f=>
+        f.geometry &&
+        ['Polygon','MultiPolygon'].includes(f.geometry.type)
+    );
 
-    if(features.length===1){
-
-        return features[0];
-
+    if(!valid.length){
+        throw new Error('Selected area has no valid polygon geometries.');
     }
 
-
-    try{
-
-        const dissolved = turf.union(
-
-            turf.featureCollection(features)
-
-        );
-
-        if(dissolved){
-
-            return dissolved;
-
-        }
-
-    }catch(e){
-
-        console.warn(
-            'Polygon dissolve fallback:',
-            e
-        );
-
-    }
-
-
-    const coordinates = [];
-
-
-    features.forEach(f=>{
-
-        if(f.geometry.type==='Polygon'){
-
-            coordinates.push(
-                f.geometry.coordinates
-            );
-
-        }else if(f.geometry.type==='MultiPolygon'){
-
-            f.geometry.coordinates.forEach(p=>{
-
-                coordinates.push(p);
-
-            });
-
-        }
-
-    });
-
-
-    if(!coordinates.length){
-
-        throw new Error(
-            'Selected boundary contains no polygon coordinates.'
-        );
-
-    }
-
-
-    return turf.multiPolygon(coordinates);
-
+    // A FeatureCollection preserves the original EA/administrative polygons.
+    // Road clipping is performed against only nearby polygons using a grid index.
+    return turf.featureCollection(valid);
 }
-
 
 /* ============================================================
    GENERAL CLEAR FUNCTIONS
@@ -2585,53 +2528,34 @@ function clearResults(){
 
     results = [];
 
-
     removeLayer(resultLayer);
-
     resultLayer = null;
 
-
-    $('kRoad').textContent = '0';
-
-    $('kLength').textContent = '0 km';
-
-    $('kHigh').textContent = '0';
-
-    $('kExposure').textContent = '0';
-
+    // These are workflow states, not zero-valued observations.
+    $('kRoad').textContent = selectedAOI ? 'Awaiting fetch' : '—';
+    $('kLength').textContent = selectedAOI ? 'Awaiting fetch' : '—';
+    $('kHigh').textContent = selectedAOI ? 'Pending' : '—';
+    $('kExposure').textContent = selectedAOI ? 'Pending' : '—';
 
     $('priorityTable').innerHTML =
-
-        '<tr><td colspan="4">Run selected-area analysis.</td></tr>';
-
+        '<tr><td colspan="4">Fetch roads, then run priority analysis.</td></tr>';
 
     $('exportCSV').disabled = true;
-
     $('exportGeo').disabled = true;
-
 
     $('progressBar').style.width = '0%';
 
-
     if(priorityChart){
-
         priorityChart.destroy();
-
         priorityChart = null;
-
     }
 
-
     if(exposureChart){
-
         exposureChart.destroy();
-
         exposureChart = null;
-
     }
 
 }
-
 
 function clearAreaState(){
 
@@ -2753,160 +2677,83 @@ function updateStudyArea(){
 
     clearAreaState();
 
-
     const region = $('region').value;
 
-
     if(!region){
-
         $('activeArea').textContent = 'No area selected';
-
-        status(
-            'areaStatus',
-            'Select a Region/LGA first.'
-        );
-
+        status('areaStatus','Select a Region/LGA first.');
         return;
-
     }
-
 
     selectedAdminFeatures = getSelectedAdminFeatures();
 
-
     try{
 
-        selectedAOI = createAOI(
-            selectedAdminFeatures
-        );
-
+        selectedAOI = createAOI(selectedAdminFeatures);
 
         adminLayer = L.geoJSON(
-
-            turf.featureCollection(
-                selectedAdminFeatures
-            ),
-
+            turf.featureCollection(selectedAdminFeatures),
             {
-
                 style:{
-
                     color:'#8b5cf6',
-
                     weight:2.5,
-
                     fillColor:'#b6a3f5',
-
                     fillOpacity:.08
-
                 }
-
             }
-
         ).addTo(map);
 
-
-        map.fitBounds(
-
-            adminLayer.getBounds(),
-
-            {
-
-                padding:[25,25],
-
-                maxZoom:13
-
-            }
-
-        );
-
+        map.fitBounds(adminLayer.getBounds(),{
+            padding:[25,25],
+            maxZoom:13
+        });
 
         $('fetchRoads').disabled = false;
-
         $('fetchDrain').disabled = false;
-
         $('loadRoads').disabled = false;
-
         $('loadDrain').disabled = false;
-
-
         $('zoomSelected').disabled = false;
-
         $('resetArea').disabled = false;
-
 
         $('activeArea').textContent = selectionTitle();
 
+        // The selection exists, but road data has not been fetched yet.
+        $('kRoad').textContent = 'Fetch';
+        $('kLength').textContent = 'Fetch';
+        $('kHigh').textContent = 'Pending';
+        $('kExposure').textContent = 'Pending';
 
         status(
-
             'areaStatus',
-
-            `Active boundary: ${selectionTitle()}. ${format(selectedAdminFeatures.length)} polygon features.`
-
+            `Active boundary: ${selectionTitle()}. ${format(selectedAdminFeatures.length)} polygon features. Select-area road fetching is now enabled.`
         );
 
-
-        status(
-
-            'roadStatus',
-
-            'Ready to retrieve roads for this selected area.'
-
-        );
-
-
-        status(
-
-            'drainStatus',
-
-            'Ready to retrieve drainage for this selected area.'
-
-        );
-
-
-        // Preserve the uploaded EA dataset.
-        // Recalculate the population when selection changes.
+        status('roadStatus','Ready. Click FETCH SELECTED AREA ROADS.');
+        status('drainStatus','Ready. Click FETCH SELECTED AREA DRAINAGE.');
 
         if(eaSource && populationField){
-
             updatePopulationSelection();
-
         }
 
-
         drawAreaMapLabel();
-
         refreshMapSize();
-
 
     }catch(e){
 
         selectedAOI = null;
 
-        alert(
-            'Unable to construct selected boundary: '+e.message
-        );
-
+        alert('Unable to construct selected boundary: '+e.message);
 
         $('fetchRoads').disabled = true;
-
         $('fetchDrain').disabled = true;
-
         $('loadRoads').disabled = true;
-
         $('loadDrain').disabled = true;
 
-
-        status(
-            'areaStatus',
-            e.message
-        );
+        status('areaStatus',e.message);
 
     }
 
 }
-
 
 $('zoomSelected').onclick=()=>{
 
@@ -3150,197 +2997,156 @@ function populationIntersection(ea,aoi){
 function updatePopulationSelection(){
 
     selectedEAs = [];
-
     selectedPopulation = 0;
 
-
     removeLayer(eaLayer);
-
     eaLayer = null;
 
-
-    if(
-        !selectedAOI ||
-
-        !eaSource ||
-
-        !populationField
-    ){
-
+    if(!selectedAOI || !eaSource || !populationField){
         $('kPop').textContent = '0';
-
         $('kEA').textContent = '0';
-
         $('mainPopulation').textContent = 'Not loaded';
-
         $('populationDetail').textContent =
-
-            'Upload an EA population GeoJSON and select its population field.';
-
+            'Upload EA population GeoJSON to calculate population for the selected area.';
         drawAreaMapLabel();
-
         return;
-
     }
 
-
     const selectedFeatures = [];
-
 
     for(let i=0;i<eaSource.features.length;i++){
 
         const ea = eaSource.features[i];
+        const originalPopulation = num(ea.properties?.[populationField]);
 
-
-        const originalPopulation = num(
-
-            ea.properties?.[populationField]
-
-        );
-
-
-        if(originalPopulation<0)continue;
-
+        if(originalPopulation < 0) continue;
 
         const originalArea = turf.area(ea);
+        if(originalArea <= 0) continue;
 
+        let outputGeometry = ea.geometry;
+        let fraction = 1;
 
-        if(originalArea<=0)continue;
+        if(adminUsesEAFeatures){
 
+            // GitHub Census_EAs_Geo.json contains the EA polygons
+            // and their own lganame/distname/wardname fields.
+            // Select by the exact administrative hierarchy.
+            const p = ea.properties || {};
 
-        const intersection = populationIntersection(
+            if(!sameValue(p[adminFields.region],$('region').value)) continue;
 
-            ea,
+            if($('district').value &&
+               !sameValue(p[adminFields.district],$('district').value)) continue;
 
-            selectedAOI
+            if($('ward').value &&
+               !sameValue(p[adminFields.ward],$('ward').value)) continue;
 
-        );
+        }else{
 
+            // For a separately uploaded administrative boundary,
+            // intersect the EA with only selected administrative polygons.
+            let intersectArea = 0;
+            let firstIntersection = null;
 
-        if(!intersection)continue;
+            const eaBox = turf.bbox(ea);
 
+            for(const adminFeature of selectedAdminFeatures){
 
-        const intersectedArea = turf.area(
-            intersection
-        );
+                const adminBox = turf.bbox(adminFeature);
 
+                const boxesOverlap = !(
+                    eaBox[2] < adminBox[0] ||
+                    eaBox[0] > adminBox[2] ||
+                    eaBox[3] < adminBox[1] ||
+                    eaBox[1] > adminBox[3]
+                );
 
-        if(intersectedArea<=0)continue;
+                if(!boxesOverlap) continue;
 
+                try{
 
-        const fraction = Math.min(
+                    const intersection = turf.intersect(
+                        turf.featureCollection([ea,adminFeature])
+                    );
 
-            1,
+                    if(intersection){
 
-            intersectedArea/originalArea
+                        const area = turf.area(intersection);
 
-        );
+                        if(area > 0){
+                            intersectArea += area;
+                            if(!firstIntersection) firstIntersection = intersection;
+                        }
 
+                    }
 
-        const allocatedPopulation =
-
-            originalPopulation*fraction;
-
-
-        const identifier = eaCodeField?
-
-            ea.properties?.[eaCodeField]:
-
-            (
-                ea.properties?.EA_code ||
-                ea.properties?.eaname ||
-                i+1
-            );
-
-
-        const clipped = turf.feature(
-
-            intersection.geometry,
-
-            {
-
-                ...ea.properties,
-
-                ea_identifier:identifier,
-
-                source_population:originalPopulation,
-
-                selected_area_fraction:Number(
-                    fraction.toFixed(6)
-                ),
-
-                allocated_population:Number(
-                    allocatedPopulation.toFixed(2)
-                ),
-
-                source_EA_index:i
+                }catch(e){}
 
             }
 
+            if(intersectArea <= 0) continue;
+
+            fraction = Math.min(1,intersectArea/originalArea);
+
+            // Retain a real clipped geometry when there is only one
+            // intersecting admin polygon; otherwise retain EA geometry
+            // with the computed allocated population attribute.
+            if(firstIntersection && selectedAdminFeatures.length === 1){
+                outputGeometry = firstIntersection.geometry;
+            }
+
+        }
+
+        const allocatedPopulation = originalPopulation*fraction;
+
+        const identifier = eaCodeField
+            ? ea.properties?.[eaCodeField]
+            : (ea.properties?.EA_code || ea.properties?.eaname || i+1);
+
+        const clipped = turf.feature(
+            outputGeometry,
+            {
+                ...ea.properties,
+                ea_identifier:identifier,
+                source_population:originalPopulation,
+                selected_area_fraction:Number(fraction.toFixed(6)),
+                allocated_population:Number(allocatedPopulation.toFixed(2)),
+                source_EA_index:i
+            }
         );
 
-
         selectedFeatures.push(clipped);
-
-
         selectedPopulation += allocatedPopulation;
 
     }
 
-
     selectedEAs = selectedFeatures;
 
-
-    $('kPop').textContent = format(
-        selectedPopulation
-    );
-
-    $('kEA').textContent = format(
-        selectedEAs.length
-    );
-
-
-    $('mainPopulation').textContent = format(
-        selectedPopulation
-    );
-
+    $('kPop').textContent = format(selectedPopulation);
+    $('kEA').textContent = format(selectedEAs.length);
+    $('mainPopulation').textContent = format(selectedPopulation);
 
     $('populationDetail').innerHTML = `
-
         ${format(selectedEAs.length)} intersecting EA polygons<br>
-
         <b>Population field:</b> ${safe(populationField)}<br>
-
         <b>Selected area:</b> ${safe(selectionTitle())}<br>
-
-        <b>Allocation:</b> Area-weighted EA population
-
+        <b>Allocation:</b> ${adminUsesEAFeatures ? 'EA administrative attributes' : 'Area-weighted EA allocation'}
     `;
 
-
     if(selectedEAs.length){
-
         drawSelectedEAs();
-
     }
 
-
     status(
-
         'eaStatus',
-
-        `${format(selectedEAs.length)} intersecting EAs. Selected-area population: ${format(selectedPopulation)}.`
-
+        `${format(selectedEAs.length)} selected EAs. Population: ${format(selectedPopulation)}.`
     );
 
-
     drawAreaMapLabel();
-
-
     updateAnalysisAvailability();
 
 }
-
 
 /* ============================================================
    LOAD/UPDATE POPULATION
@@ -3486,92 +3292,43 @@ function drawSelectedEAs(){
 function drawAreaMapLabel(){
 
     removeLayer(mapLabelLayer);
-
     mapLabelLayer = null;
-
 
     if(!selectedAOI)return;
 
+    // Use the centre of the selected extent. This also works when
+    // the selected area is represented by thousands of EA polygons.
+    const point = turf.center(selectedAOI);
+    const coordinates = point.geometry.coordinates;
 
-    let point;
-
-
-    try{
-
-        point = turf.pointOnFeature(
-            selectedAOI
-        );
-
-    }catch(e){
-
-        point = turf.centroid(
-            selectedAOI
-        );
-
-    }
-
-
-    const coordinates =
-        point.geometry.coordinates;
-
-
-    const populationText = eaSource && populationField?
-
-        format(selectedPopulation):
-
-        'Not loaded';
-
+    const populationText = eaSource && populationField
+        ? format(selectedPopulation)
+        : 'Not loaded';
 
     const html = `
-
         <div class="map-area-label">
-
             <strong>${safe($('region').value)}</strong><br>
-
             ${safe($('district').value||'All districts')} |
             ${safe($('ward').value||'All wards')}<br>
-
             <b>Population: ${populationText}</b>
-
         </div>
-
     `;
 
-
     mapLabelLayer = L.marker(
-
-        [
-
-            coordinates[1],
-
-            coordinates[0]
-
-        ],
-
+        [coordinates[1],coordinates[0]],
         {
-
             interactive:false,
-
             keyboard:false,
-
             icon:L.divIcon({
-
                 className:'map-area-marker',
-
                 html,
-
                 iconSize:[190,65],
-
                 iconAnchor:[0,0]
-
             })
-
         }
-
     ).addTo(map);
 
 }
-
 
 /* ============================================================
    FETCH OSM DATA FOR SELECTED AOI
@@ -3641,7 +3398,11 @@ async function fetchOSM(kind){
 
         'https://overpass-api.de/api/interpreter',
 
-        'https://overpass.kumi.systems/api/interpreter'
+        'https://overpass.kumi.systems/api/interpreter',
+
+        'https://overpass.private.coffee/api/interpreter',
+
+        'https://overpass.nchc.org.tw/api/interpreter'
 
     ];
 
@@ -3820,264 +3581,286 @@ function getLineParts(feature){
    CLIP LINE TO SELECTED BOUNDARY
 ============================================================ */
 
-function clipLineToAOI(line,aoi,boundary){
+function bboxOverlap(a,b){
+
+    return !(
+        a[2] < b[0] ||
+        a[0] > b[2] ||
+        a[3] < b[1] ||
+        a[1] > b[3]
+    );
+
+}
+
+function buildAreaSpatialIndex(polygons){
+
+    const cellSize = 0.05;
+    const grid = new Map();
+
+    function cellRange(box){
+
+        return {
+            minX:Math.floor((box[0]+180)/cellSize),
+            maxX:Math.floor((box[2]+180)/cellSize),
+            minY:Math.floor((box[1]+90)/cellSize),
+            maxY:Math.floor((box[3]+90)/cellSize)
+        };
+
+    }
+
+    polygons.forEach((feature,index)=>{
+
+        const box = turf.bbox(feature);
+        const range = cellRange(box);
+
+        for(let x=range.minX;x<=range.maxX;x++){
+            for(let y=range.minY;y<=range.maxY;y++){
+
+                const key = x+':'+y;
+
+                if(!grid.has(key)) grid.set(key,[]);
+
+                grid.get(key).push(index);
+
+            }
+        }
+
+    });
+
+    return {grid,polygons,cellSize,cellRange};
+
+}
+
+function candidateAreasForLine(line,index){
+
+    const box = turf.bbox(line);
+    const range = index.cellRange(box);
+    const found = new Set();
+
+    for(let x=range.minX;x<=range.maxX;x++){
+        for(let y=range.minY;y<=range.maxY;y++){
+
+            const candidates = index.grid.get(x+':'+y)||[];
+
+            candidates.forEach(i=>found.add(i));
+
+        }
+    }
+
+    return [...found].filter(i=>
+        bboxOverlap(box,turf.bbox(index.polygons[i]))
+    );
+
+}
+
+function clipLineToPolygon(line,polygon){
 
     const totalLength = lineLength(line);
 
-
     if(totalLength<=0)return [];
 
+    const lineBox = turf.bbox(line);
+    const polygonBox = turf.bbox(polygon);
 
-    const cuts = [
+    if(!bboxOverlap(lineBox,polygonBox))return [];
 
-        0,
+    // Quick check: a line fully contained by a polygon needs no split.
+    try{
 
-        totalLength
+        const start = turf.point(line.geometry.coordinates[0]);
+        const endCoords = line.geometry.coordinates[line.geometry.coordinates.length-1];
+        const end = turf.point(endCoords);
+        const middle = turf.along(line,totalLength/2,{units:'kilometers'});
 
-    ];
+        if(
+            turf.booleanPointInPolygon(start,polygon) &&
+            turf.booleanPointInPolygon(end,polygon) &&
+            turf.booleanPointInPolygon(middle,polygon)
+        ){
+            return [line];
+        }
 
+    }catch(e){}
+
+    let boundary;
+
+    try{
+        boundary = turf.polygonToLine(polygon);
+    }catch(e){
+        return [];
+    }
+
+    const cuts = [0,totalLength];
 
     try{
 
-        const intersections = turf.lineIntersect(
-
-            line,
-
-            boundary
-
-        );
-
+        const intersections = turf.lineIntersect(line,boundary);
 
         intersections.features.forEach(point=>{
-
 
             try{
 
                 const nearest = turf.nearestPointOnLine(
-
                     line,
-
                     point,
-
-                    {
-
-                        units:'kilometers'
-
-                    }
-
+                    {units:'kilometers'}
                 );
 
-
-                const distance = num(
-
-                    nearest.properties?.location
-
-                );
-
+                const location = num(nearest.properties?.location);
 
                 if(
-
-                    distance>0.000001 &&
-
-                    distance<totalLength-0.000001
-
+                    location>0.000001 &&
+                    location<totalLength-0.000001
                 ){
-
-                    cuts.push(distance);
-
+                    cuts.push(location);
                 }
-
 
             }catch(e){}
 
         });
 
-
-    }catch(e){
-
-        console.warn(
-            'Boundary intersection warning:',
-            e
-        );
-
-    }
-
+    }catch(e){}
 
     cuts.sort((a,b)=>a-b);
 
-
     const unique = [];
-
 
     cuts.forEach(value=>{
 
         if(
-
             !unique.length ||
-
-            Math.abs(
-                value-unique[unique.length-1]
-            )>0.000001
-
+            Math.abs(value-unique[unique.length-1])>0.000001
         ){
-
             unique.push(value);
-
         }
 
     });
 
-
     const output = [];
-
 
     for(let i=0;i<unique.length-1;i++){
 
-
         const start = unique[i];
-
         const end = unique[i+1];
 
-
-        if(end-start<0.000001)continue;
-
+        if(end-start<0.000001) continue;
 
         try{
 
-
             const piece = turf.lineSliceAlong(
-
                 line,
-
                 start,
-
                 end,
-
-                {
-
-                    units:'kilometers'
-
-                }
-
+                {units:'kilometers'}
             );
 
-
-            if(!piece?.geometry)continue;
-
+            if(!piece?.geometry) continue;
 
             const midpoint = turf.along(
-
                 piece,
-
                 lineLength(piece)/2,
-
-                {
-
-                    units:'kilometers'
-
-                }
-
+                {units:'kilometers'}
             );
 
-
-            if(
-
-                turf.booleanPointInPolygon(
-
-                    midpoint,
-
-                    aoi
-
-                )
-
-            ){
-
+            if(turf.booleanPointInPolygon(midpoint,polygon)){
                 output.push(piece);
-
             }
-
 
         }catch(e){}
 
     }
 
+    // If Turf did not return crossing points but the line intersects
+    // the polygon, retain only when its representative point is inside.
+    if(!output.length){
+
+        try{
+
+            if(turf.booleanIntersects(line,polygon)){
+
+                const midpoint = turf.along(
+                    line,
+                    totalLength/2,
+                    {units:'kilometers'}
+                );
+
+                if(turf.booleanPointInPolygon(midpoint,polygon)){
+                    output.push(line);
+                }
+
+            }
+
+        }catch(e){}
+
+    }
 
     return output;
 
 }
 
-
-/* ============================================================
-   CLIP ALL LINE FEATURES TO SELECTED AOI
-============================================================ */
-
 function clipToSelectedArea(source){
 
     if(!source || !selectedAOI){
-
         return turf.featureCollection([]);
-
     }
 
+    const areas = selectedAdminFeatures;
 
-    const boundary = turf.polygonToLine(
-        selectedAOI
-    );
+    if(!areas.length){
+        return turf.featureCollection([]);
+    }
 
+    // Index administrative/EA polygons once. Each OSM road is only
+    // tested against nearby polygons rather than all 2,300+ Brikama EAs.
+    const spatialIndex = buildAreaSpatialIndex(areas);
 
     const features = [];
 
-
     source.features.forEach((original,index)=>{
 
+        getLineParts(original).forEach((part,partIndex)=>{
 
-        getLineParts(original).forEach(
+            const candidates = candidateAreasForLine(
+                part,
+                spatialIndex
+            );
 
-            (part,partIndex)=>{
+            candidates.forEach(areaIndex=>{
 
+                const polygon = areas[areaIndex];
 
-                const pieces = clipLineToAOI(
-
+                const pieces = clipLineToPolygon(
                     part,
-
-                    selectedAOI,
-
-                    boundary
-
+                    polygon
                 );
-
 
                 pieces.forEach((piece,pieceIndex)=>{
 
-
                     piece.properties = {
-
                         ...(original.properties||{}),
-
                         source_feature_index:index,
-
                         source_part_index:partIndex,
-
-                        clipped_piece_index:pieceIndex
-
+                        clipped_piece_index:pieceIndex,
+                        admin_polygon_index:areaIndex,
+                        admin_region:polygon.properties?.[adminFields.region]||'',
+                        admin_district:polygon.properties?.[adminFields.district]||'',
+                        admin_ward:polygon.properties?.[adminFields.ward]||'',
+                        __selectedAOI:true
                     };
-
 
                     features.push(piece);
 
                 });
 
-            }
+            });
 
-        );
+        });
 
     });
-
 
     return turf.featureCollection(features);
 
 }
-
 
 /* ============================================================
    DRAW ROADS
@@ -4135,9 +3918,7 @@ function drawRoads(){
 
 
     $('kRoad').textContent = format(
-
         selectedRoads.features.length
-
     );
 
 
@@ -4150,6 +3931,10 @@ function drawRoads(){
             {maximumFractionDigits:1}
 
         )+' km';
+
+    // Priority classification is calculated only after RUN ANALYSIS.
+    $('kHigh').textContent = 'Pending';
+    $('kExposure').textContent = 'Pending';
 
 
     status(
@@ -4247,24 +4032,26 @@ $('fetchRoads').onclick=async()=>{
         roadSource = await fetchOSM('roads');
 
 
-        selectedRoads = clipToSelectedArea(
-            roadSource
-        );
+        const rawRoadCount = roadSource.features.length;
 
+        selectedRoads = clipToSelectedArea(roadSource);
 
         clearResults();
 
         drawRoads();
 
-
         if(!selectedRoads.features.length){
 
             status(
-
                 'roadStatus',
+                `Overpass returned ${format(rawRoadCount)} source ways for the selected bounding extent, but 0 clipped pieces were retained. Check the selected boundary geometry or road coverage.`
+            );
 
-                'No road features were returned within the selected boundary.'
+        }else{
 
+            status(
+                'roadStatus',
+                `Fetched ${format(rawRoadCount)} OSM ways; retained ${format(selectedRoads.features.length)} clipped road segments inside ${selectionTitle()}.`
             );
 
         }
@@ -4656,47 +4443,29 @@ function makeRoadBuffer(road){
 
     const radius = num($('buffer').value);
 
-
     const buffer = turf.buffer(
-
         road,
-
         radius/1000,
-
-        {
-
-            units:'kilometers'
-
-        }
-
+        {units:'kilometers'}
     );
-
 
     if(!buffer)return null;
 
+    // Population exposure later intersects this buffer only with
+    // selectedEAs. Do not intersect against a large EA FeatureCollection.
+    if(selectedAOI?.type === 'FeatureCollection'){
+        return buffer;
+    }
 
     try{
-
         return turf.intersect(
-
-            turf.featureCollection([
-
-                buffer,
-
-                selectedAOI
-
-            ])
-
+            turf.featureCollection([buffer,selectedAOI])
         );
-
     }catch(e){
-
-        return null;
-
+        return buffer;
     }
 
 }
-
 
 /* ============================================================
    BOUNDING BOX QUICK FILTER
@@ -5982,6 +5751,7 @@ async function loadGitHubRepositoryData(){
     // hierarchy and EA population information.
     adminData = dataset;
     eaSource = dataset;
+    adminUsesEAFeatures = true;
 
     adminFields = {
         region:'lganame',
